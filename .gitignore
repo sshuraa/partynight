@@ -1,0 +1,59 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+.idea/
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+# Never commit game files
+*.z64
+*.n64
+*.v64
+*.iso
+*.gcm
+*.rvz
+# Downloaded libretro cores (GPL binaries; fetch with ./gradlew :app:fetchLibretroCores)
+app/src/main/jniLibs/
+
+# Machine-specific SDK path (any module)
+local.properties
+
+# Build outputs and signing keys: never commit these
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+*.env
+
+# More game formats (disc images, compressed ROMs)
+*.ciso
+*.wbfs
+*.gcz
+*.wia
+*.zip
+*.7z
+# Game saves and save states
+*.srm
+*.sav
+*.eep
+*.sra
+*.fla
+*.mpk
+*.gci
+*.state
+*.state[0-9]*
+
+# Editor and OS clutter
+.vscode/
+*.hprof
+*.log
+Thumbs.db
+
+# Your own copy of the setup script (the tracked one is scripts/setup-android-sdk.ps1)
+/setup-android-sdk.ps1
+
+/ARCHITECTURE.md
