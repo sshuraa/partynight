@@ -1,5 +1,6 @@
 package dev.partynight.library.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,26 +24,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import dev.partynight.library.cover.CoverArt
 import dev.partynight.library.model.RomEntry
 import dev.partynight.protocol.Platform
-import dev.partynight.ui.theme.PartyColors
+import dev.partynight.ui.theme.PartyTheme
 
-private val CardShape = RoundedCornerShape(14.dp)
+private val CoverShape = RoundedCornerShape(16.dp)
 
 /**
- * Console-style tile: box art on top, title + platform/region chips below.
- * Grows slightly when pressed or focused (so it also feels right when driven by a gamepad D-pad).
+ * A game on the shelf: box art, then the title and a quiet platform/region line. No card plate;
+ * pressing or D-pad focus rings the cover and lifts it a little, so gamepad navigation is visible.
  */
 @Composable
 fun GameCard(rom: RomEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -50,16 +47,22 @@ fun GameCard(rom: RomEntry, onClick: () -> Unit, modifier: Modifier = Modifier) 
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val highlight = focused || pressed
+    val scale by animateFloatAsState(if (highlight) 1.04f else 1f, label = "cover-scale")
+    val ring = if (highlight) MaterialTheme.colorScheme.primary else Color.Transparent
 
     Column(
-        modifier
-            .scale(if (highlight) 1.04f else 1f)
-            .clip(CardShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(2.dp, if (highlight) MaterialTheme.colorScheme.primary else Color.Transparent, CardShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.72f)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .border(3.dp, ring, CoverShape)
+                .padding(if (highlight) 3.dp else 0.dp)
+                .clip(CoverShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
             SubcomposeAsyncImage(
                 model = CoverArt.candidateUrl(rom),
                 contentDescription = rom.title,
@@ -69,54 +72,57 @@ fun GameCard(rom: RomEntry, onClick: () -> Unit, modifier: Modifier = Modifier) 
                 error = { CoverPlaceholder(rom) },
             )
             if (rom.knownGame?.supportsRollback == true) {
-                Badge("ROLLBACK", PartyColors.AccentAlt, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                Tag("Rollback", Modifier.align(Alignment.TopEnd).padding(8.dp))
             }
         }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(
-                rom.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Badge(platformLabel(rom.platform), PartyColors.platform(rom.platform))
-                Badge(rom.region.label, MaterialTheme.colorScheme.surfaceVariant)
-            }
-        }
-    }
-}
-
-/** Generated cover for ROMs without art: platform-colored gradient plus the title. */
-@Composable
-fun CoverPlaceholder(rom: RomEntry) {
-    val base = PartyColors.platform(rom.platform)
-    Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0.35f), PartyColors.Night))),
-        contentAlignment = Alignment.Center,
-    ) {
         Text(
             rom.title,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Black,
-            fontSize = 18.sp,
-            lineHeight = 22.sp,
-            modifier = Modifier.padding(12.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
         )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 3.dp, start = 2.dp),
+        ) {
+            Text(platformLabel(rom.platform), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                rom.region.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 
+/**
+ * Generated cover for games without art: a flat platform-coloured panel, the console name at the
+ * top like a case spine label, and the title set large at the bottom.
+ */
 @Composable
-private fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
+fun CoverPlaceholder(rom: RomEntry) {
+    val color = PartyTheme.colors.cover(rom.platform)
+    Column(Modifier.fillMaxSize().background(color).padding(14.dp)) {
+        Text(platformLabel(rom.platform), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+        Box(Modifier.weight(1f))
+        Text(rom.title, color = Color.White, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/** Small yellow tag on a cover (e.g. "Rollback"): player 4's colour, which reads on any art. */
+@Composable
+private fun Tag(text: String, modifier: Modifier = Modifier) {
+    val palette = PartyTheme.colors
     Text(
         text,
-        color = Color.White,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.5.sp,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp),
+        color = palette.onPlayer(4),
+        style = MaterialTheme.typography.labelSmall,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(palette.player(4)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 

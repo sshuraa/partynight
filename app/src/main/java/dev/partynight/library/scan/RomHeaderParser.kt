@@ -22,6 +22,15 @@ object RomHeaderParser {
     /** Bytes the scanner should read from the start of each file. */
     const val HEADER_BYTES = 0x200
 
+    /** CISO files start with a 32 KB block map; the disc itself (and its header) follows. */
+    private const val CISO_DATA_OFFSET = 0x8000
+
+    /** How much of a file [parse] needs to see. */
+    fun headerBytes(format: RomFormat): Int = when (format) {
+        RomFormat.CISO -> CISO_DATA_OFFSET + HEADER_BYTES
+        else -> HEADER_BYTES
+    }
+
     data class Parsed(
         val title: String,
         val region: Region,
@@ -78,7 +87,12 @@ object RomHeaderParser {
 
     private fun parseGameCube(fileName: String, format: RomFormat, raw: ByteArray): Parsed? {
         val base = when (format) {
-            RomFormat.RVZ -> {
+            RomFormat.CISO -> {
+                val magic = raw.copyOfRange(0, 4.coerceAtMost(raw.size))
+                if (!magic.contentEquals("CISO".toByteArray(Charsets.US_ASCII))) return null
+                CISO_DATA_OFFSET
+            }
+            RomFormat.RVZ, RomFormat.WIA -> {
                 val magic = raw.copyOfRange(0, 4.coerceAtMost(raw.size))
                 val isWia = magic.contentEquals(byteArrayOf('R'.code.toByte(), 'V'.code.toByte(), 'Z'.code.toByte(), 1)) ||
                     magic.contentEquals(byteArrayOf('W'.code.toByte(), 'I'.code.toByte(), 'A'.code.toByte(), 1))

@@ -15,7 +15,10 @@ internal object NativeBridge {
     const val LAYOUT_N64 = 1
     const val LAYOUT_GAMECUBE = 2
 
-    const val STATS_SIZE = 9
+    const val STATS_SIZE = 10
+    const val VIDEO_SOFTWARE = 0 // must match VideoOutput::Backend (0 also = software frames)
+    const val VIDEO_GLES = 1
+    const val VIDEO_VULKAN = 2
 
     init {
         System.loadLibrary("partynight_bridge")
@@ -32,6 +35,7 @@ internal object NativeBridge {
         layout: Int,
         optionKeys: Array<String>,
         optionValues: Array<String>,
+        preferVulkan: Boolean,
     ): Long
 
     @JvmStatic external fun start(handle: Long)
@@ -49,7 +53,10 @@ internal object NativeBridge {
     @JvmStatic external fun writeSaveRam(handle: Long, data: ByteArray): Boolean
     @JvmStatic external fun loadStateAt(handle: Long, state: ByteArray, frame: Long): Boolean
 
-    /** Fills [out] with: state, fps*100, frames, width, height, sampleRate, hwRender, netFrame, stalled. */
+    /**
+     * Fills [out] with: state, fps*100, frames, width, height, sampleRate, video backend
+     * ([VIDEO_SOFTWARE], [VIDEO_GLES], [VIDEO_VULKAN]), netFrame, stalled, target fps*100.
+     */
     @JvmStatic external fun getStats(handle: Long, out: IntArray)
     @JvmStatic external fun takeMessage(handle: Long): String?
     @JvmStatic external fun coreInfo(handle: Long): String?

@@ -21,7 +21,14 @@ object BlobCodec {
     private const val CHUNK: Byte = 'C'.code.toByte()
     private const val MAX_RAW_SIZE = 256 * 1024 * 1024
 
-    enum class Kind { SAVE_RAM, SAVE_STATE }
+    /**
+     * SAVE_RAM: the host's battery save, applied after boot (N64).
+     * SAVE_STATE: a full state during a re-sync.
+     * BOOT_FILES: files a joiner needs *before* booting (GameCube: the host's memory card and the
+     * shared clock), so every console starts from the same data.
+     * Append only: the kind travels as its ordinal.
+     */
+    enum class Kind { SAVE_RAM, SAVE_STATE, BOOT_FILES }
 
     data class Header(val id: Int, val kind: Kind, val frame: Long, val rawSize: Int, val packedSize: Int, val crc: Int)
 

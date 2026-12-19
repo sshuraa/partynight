@@ -8,6 +8,8 @@ import dev.partynight.library.data.ScanState
 import dev.partynight.library.model.RomEntry
 import dev.partynight.netplay.ice.RelayTestResult
 import dev.partynight.protocol.Platform
+import dev.partynight.settings.EmulatorSettings
+import dev.partynight.ui.theme.ThemeMode
 import dev.partynight.settings.LobbyMode
 import dev.partynight.settings.RelaySettings
 import dev.partynight.settings.ServerAddress
@@ -68,6 +70,20 @@ class LibraryViewModel(
 
     val relay: StateFlow<RelaySettings> =
         settings.relay.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RelaySettings())
+
+    val themeMode: StateFlow<ThemeMode> =
+        settings.themeMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settings.setThemeMode(mode) }
+    }
+
+    val emulatorSettings: StateFlow<EmulatorSettings> =
+        settings.emulator.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EmulatorSettings())
+
+    fun saveEmulatorSettings(value: EmulatorSettings) {
+        viewModelScope.launch { settings.setEmulator(value) }
+    }
 
     /** Null = not run yet; "Testing…" while running. */
     val relayTest = MutableStateFlow<String?>(null)

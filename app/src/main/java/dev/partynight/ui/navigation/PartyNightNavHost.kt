@@ -75,6 +75,7 @@ fun PartyNightNavHost(container: AppContainer) {
                     netplayMissing = route.netplaySlot > 0 && container.lobby.currentGame == null,
                     chat = if (route.netplaySlot > 0) container.lobby.chat else null,
                     onSendChat = if (route.netplaySlot > 0) container.lobby::sendChat else null,
+                    emulatorSettings = container.settings.emulator,
                 )
             }
             EmulatorScreen(

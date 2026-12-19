@@ -1,13 +1,17 @@
 #pragma once
 // EGL + OpenGL ES 3 video output.
 //
-// One EGL context lives for the whole session on the emulation thread. Hardware-rendered cores
-// (GLideN64 inside Mupen64Plus-Next, Dolphin) draw into our FBO through that same context; software
-// cores hand us a pixel buffer we upload to a texture. Either way, present() draws the frame as a
-// letterboxed quad onto the window surface.
+// Two EGL contexts share objects for the whole session, both used on the emulation thread:
+//  - the core context, current on a 1x1 pbuffer: hardware-rendered cores (GLideN64 inside
+//    Mupen64Plus-Next, Dolphin) draw into our FBO with it, and software frames are uploaded with it;
+//  - the presentation context, current on the window only while present() draws the frame as a
+//    letterboxed quad.
+// Keeping presentation in its own context means we never touch the core's GL state. Dolphin caches
+// its state (bound framebuffer, viewport, clear colour, ...) and asks for a "shared context" so the
+// frontend leaves it alone; drawing with its context made frames flicker. A fence orders the two.
 //
-// The Android Surface can come and go (app backgrounded, rotation) without losing the context:
-// while there's no window we keep a 1x1 pbuffer current, so the core's GL objects survive.
+// The Android Surface can come and go (app backgrounded, rotation) without losing the core's
+// context or objects.
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -39,6 +43,10 @@ public:
     bool present();
 
     unsigned frameWidth() const { return frameW_; }
+
+    // Desktop tests: a pbuffer of this size stands in for the window; read back what present() drew.
+    bool setOffscreenWindow(unsigned width, unsigned height);
+    bool readWindowPixel(unsigned x, unsigned y, uint32_t* rgba);
     unsigned frameHeight() const { return frameH_; }
 
     // VideoSink
@@ -50,12 +58,14 @@ public:
 
 private:
     bool createProgram();
+    bool makeCoreCurrent();
     void ensureSoftwareTexture(unsigned w, unsigned h);
     void allocateFboStorage(unsigned w, unsigned h);
 
     EGLDisplay display_ = EGL_NO_DISPLAY;
     EGLConfig config_ = nullptr;
-    EGLContext context_ = EGL_NO_CONTEXT;
+    EGLContext context_ = EGL_NO_CONTEXT;        // the core's
+    EGLContext presentContext_ = EGL_NO_CONTEXT; // ours, shares objects with context_
     EGLSurface pbuffer_ = EGL_NO_SURFACE;
     EGLSurface windowSurface_ = EGL_NO_SURFACE;
     ANativeWindow* window_ = nullptr;

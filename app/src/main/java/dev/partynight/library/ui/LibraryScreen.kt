@@ -3,6 +3,24 @@ package dev.partynight.library.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.SubcomposeAsyncImage
+import dev.partynight.library.cover.CoverArt
+import dev.partynight.library.model.Region
+import dev.partynight.ui.theme.PartyStripe
+import dev.partynight.ui.theme.ThemeMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,12 +65,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +85,6 @@ import dev.partynight.library.model.RomEntry
 import dev.partynight.protocol.Platform
 import dev.partynight.settings.LobbyMode
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
@@ -79,93 +94,39 @@ fun LibraryScreen(
     onBridgeTest: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<RomEntry?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
     var serverDialogOpen by remember { mutableStateOf(false) }
+    var emulatorDialogOpen by remember { mutableStateOf(false) }
+    var appearanceDialogOpen by remember { mutableStateOf(false) }
 
     // System folder picker (Storage Access Framework). No broad storage permission needed.
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::onFolderPicked)
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("Party Night", style = MaterialTheme.typography.headlineMedium) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = {
-                    FilledTonalButton(onClick = onJoin, modifier = Modifier.padding(end = 4.dp)) { Text("Join game") }
-                    if (state.hasFolder) {
-                        IconButton(onClick = viewModel::rescan) { Icon(Icons.Default.Refresh, "Rescan") }
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Change ROM folder") },
-                                onClick = { menuOpen = false; pickFolder.launch(null) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Lobby server…") },
-                                onClick = { menuOpen = false; serverDialogOpen = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Run emulator self-test") },
-                                onClick = { menuOpen = false; onBridgeTest() },
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            val scan = state.scan
-            if (scan is ScanState.Scanning) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(
-                    "Scanning… ${scan.romsFound} games found · ${scan.current}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
+    LibraryLayout(
+        state = state,
+        onPickFolder = { pickFolder.launch(null) },
+        onRescan = viewModel::rescan,
+        onFilter = viewModel::setFilter,
+        onJoin = onJoin,
+        onPlaySolo = onPlaySolo,
+        onHost = onHost,
+        menu = listOf(
+            "Appearance…" to { appearanceDialogOpen = true },
+            "Emulator settings…" to { emulatorDialogOpen = true },
+            "Lobby server…" to { serverDialogOpen = true },
+            "Change ROM folder" to { pickFolder.launch(null) },
+            "Run emulator self-test" to onBridgeTest,
+        ),
+    )
 
-            when {
-                !state.hasFolder -> EmptyState(
-                    title = "Add your games",
-                    body = "Pick the folder where you keep your own N64 (.z64, .n64, .v64) and " +
-                        "GameCube (.iso, .gcm, .rvz) game dumps. Subfolders are scanned too.",
-                    action = "Choose ROM folder",
-                    onAction = { pickFolder.launch(null) },
-                )
-
-                state.totalCount == 0 && scan !is ScanState.Scanning -> EmptyState(
-                    title = "No games found",
-                    body = (scan as? ScanState.Failed)?.message
-                        ?: "That folder has no recognizable N64 or GameCube games. Try another folder?",
-                    action = "Choose another folder",
-                    onAction = { pickFolder.launch(null) },
-                )
-
-                else -> {
-                    FilterRow(state.filter, viewModel::setFilter)
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 148.dp),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.roms, key = { it.id }) { rom ->
-                            GameCard(rom, onClick = { selected = rom })
-                        }
-                    }
-                }
-            }
-        }
+    if (appearanceDialogOpen) {
+        val mode by viewModel.themeMode.collectAsStateWithLifecycle()
+        AppearanceDialog(
+            current = mode,
+            onSelect = viewModel::setThemeMode,
+            onDismiss = { appearanceDialogOpen = false },
+        )
     }
 
     if (serverDialogOpen) {
@@ -186,8 +147,99 @@ fun LibraryScreen(
         )
     }
 
+    if (emulatorDialogOpen) {
+        val current by viewModel.emulatorSettings.collectAsStateWithLifecycle()
+        EmulatorSettingsDialog(
+            current = current,
+            onSave = { viewModel.saveEmulatorSettings(it); emulatorDialogOpen = false },
+            onDismiss = { emulatorDialogOpen = false },
+        )
+    }
+}
+
+/** The library without its view model (also what the screenshot tests render). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryLayout(
+    state: LibraryUiState,
+    onPickFolder: () -> Unit,
+    onRescan: () -> Unit,
+    onFilter: (LibraryFilter) -> Unit,
+    onJoin: () -> Unit,
+    onPlaySolo: (RomEntry) -> Unit,
+    onHost: (RomEntry) -> Unit,
+    menu: List<Pair<String, () -> Unit>>,
+    initiallySelected: RomEntry? = null,
+) {
+    var selected by remember { mutableStateOf(initiallySelected) }
+    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+    Column(Modifier.fillMaxSize()) {
+        LibraryHeader(hasFolder = state.hasFolder, onJoin = onJoin, onRescan = onRescan, menu = menu)
+        PartyStripe(Modifier.fillMaxWidth())
+
+        val scan = state.scan
+        if (scan is ScanState.Scanning) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+            Text(
+                "Scanning: ${scan.romsFound} found so far",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+            )
+        }
+
+        when {
+            !state.hasFolder -> EmptyState(
+                title = "Add your games",
+                body = "Pick the folder where you keep your own N64 (.z64, .n64, .v64) and " +
+                    "GameCube (.iso, .gcm, .rvz) game dumps. Subfolders are scanned too.",
+                action = "Choose ROM folder",
+                onAction = onPickFolder,
+            )
+
+            state.totalCount == 0 && scan !is ScanState.Scanning -> EmptyState(
+                title = "No games in that folder",
+                body = (scan as? ScanState.Failed)?.message
+                    ?: "Nothing there looks like an N64 or GameCube game. Pick the folder that holds your dumps.",
+                action = "Choose another folder",
+                onAction = onPickFolder,
+            )
+
+            else -> {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterRow(state.filter, onFilter, Modifier.weight(1f))
+                    Text(
+                        if (state.roms.size == 1) "1 game" else "${state.roms.size} games",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 140.dp),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                ) {
+                    items(state.roms, key = { it.id }) { rom ->
+                        GameCard(rom, onClick = { selected = rom })
+                    }
+                }
+            }
+        }
+    }
+    }
+
     selected?.let { rom ->
-        ModalBottomSheet(onDismissRequest = { selected = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { selected = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
             GameActionSheet(
                 rom = rom,
                 onPlaySolo = { selected = null; onPlaySolo(rom) },
@@ -198,47 +250,130 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun FilterRow(current: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
+private fun LibraryHeader(
+    hasFolder: Boolean,
+    onJoin: () -> Unit,
+    onRescan: () -> Unit,
+    menu: List<Pair<String, () -> Unit>>,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LibraryFilter.entries.forEach { f ->
-            FilterChip(selected = f == current, onClick = { onSelect(f) }, label = { Text(f.label) })
+        Text(
+            "Party Night",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (hasFolder) {
+            IconButton(onClick = onRescan) { Icon(Icons.Default.Refresh, "Rescan folder") }
+        }
+        Button(onClick = onJoin, contentPadding = PaddingValues(horizontal = 20.dp)) {
+            Text("Join game")
+        }
+        Box {
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More options") }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                menu.forEach { (label, action) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; action() })
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun GameActionSheet(rom: RomEntry, onPlaySolo: () -> Unit, onHost: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+private fun FilterRow(current: LibraryFilter, onSelect: (LibraryFilter) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(rom.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-        Text(
-            buildString {
-                append("${platformLabel(rom.platform)} · ${rom.region.label} · ${rom.fileName}")
-                append(
-                    if (rom.platform == Platform.N64) "\nNetcode: input delay or rollback"
-                    else "\nNetcode: input delay (rollback isn't practical for GameCube)",
-                )
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(4.dp))
-        Button(onClick = onHost, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            Icon(Icons.Default.Share, null, Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text("Host online game")
-        }
-        OutlinedButton(onClick = onPlaySolo, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text("Play on this device")
+        LibraryFilter.entries.forEach { f ->
+            val on = f == current
+            FilterChip(
+                selected = on,
+                onClick = { onSelect(f) },
+                label = { Text(f.label, style = MaterialTheme.typography.labelLarge) },
+                shape = RoundedCornerShape(50),
+                border = null,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.onBackground,
+                    selectedLabelColor = MaterialTheme.colorScheme.background,
+                ),
+            )
         }
     }
+}
+
+@Composable
+internal fun GameActionSheet(rom: RomEntry, onPlaySolo: () -> Unit, onHost: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 28.dp).navigationBarsPadding(),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Box(
+            Modifier.width(132.dp).aspectRatio(0.72f).clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            SubcomposeAsyncImage(
+                model = CoverArt.candidateUrl(rom),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                loading = { CoverPlaceholder(rom) },
+                error = { CoverPlaceholder(rom) },
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(rom.title, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "${platformLabel(rom.platform)}, ${regionName(rom.region)}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                if (rom.platform == Platform.N64) "Online: input delay or rollback"
+                else "Online: input delay (rollback isn't practical for GameCube)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                rom.fileName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onHost, modifier = Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 22.dp)) {
+                    Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Host online game")
+                }
+                FilledTonalButton(onClick = onPlaySolo, modifier = Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 22.dp)) {
+                    Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Play on this device")
+                }
+            }
+        }
+    }
+}
+
+private fun regionName(region: Region) = when (region) {
+    Region.USA -> "USA"
+    Region.EUROPE -> "Europe"
+    Region.JAPAN -> "Japan"
+    Region.OTHER -> "region unknown"
 }
 
 @Composable
@@ -248,22 +383,79 @@ private fun EmptyState(title: String, body: String, action: String, onAction: ()
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-        Spacer(Modifier.height(8.dp))
-        Text(body, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(max = 460.dp),
+        )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onAction) {
+        Button(onClick = onAction, modifier = Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 24.dp)) {
             Icon(Icons.Default.Add, null, Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
             Text(action)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
             "Only use games you own and dumped yourself.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
         )
     }
+}
+
+/** Library ⋮ → Appearance. Applies immediately. */
+@Composable
+internal fun AppearanceDialog(current: ThemeMode, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Appearance") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ThemeMode.entries.forEach { mode ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelect(mode) }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = mode == current, onClick = { onSelect(mode) })
+                        ThemeSwatch(mode)
+                        Spacer(Modifier.width(12.dp))
+                        Text(mode.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+/** Tiny preview of a theme: its background with a violet button dot (half-and-half for "system"). */
+@Composable
+private fun ThemeSwatch(mode: ThemeMode) {
+    val light = Color(0xFFF6F2FD)
+    val dark = Color(0xFF170F26)
+    Row(
+        Modifier.size(width = 40.dp, height = 28.dp).clip(RoundedCornerShape(8.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
+    ) {
+        when (mode) {
+            ThemeMode.LIGHT -> Box(Modifier.fillMaxSize().background(light), Alignment.Center) { Dot(Color(0xFF6A3BD6)) }
+            ThemeMode.DARK -> Box(Modifier.fillMaxSize().background(dark), Alignment.Center) { Dot(Color(0xFFB79CFF)) }
+            ThemeMode.SYSTEM -> {
+                Box(Modifier.weight(1f).fillMaxHeight().background(light))
+                Box(Modifier.weight(1f).fillMaxHeight().background(dark))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Dot(color: Color) {
+    Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
 }
 
 @Composable

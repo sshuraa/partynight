@@ -220,7 +220,9 @@ RETRO_API void retro_run(void) {
     st.frame++;
 }
 
-RETRO_API size_t retro_serialize_size(void) { return sizeof(struct state); }
+/* Asks for 64 KB more than it uses, like Dolphin's headroom, so the host's trimming is exercised. */
+#define STATE_HEADROOM (64 * 1024)
+RETRO_API size_t retro_serialize_size(void) { return sizeof(struct state) + STATE_HEADROOM; }
 
 RETRO_API bool retro_serialize(void* data, size_t size) {
     if (size < sizeof(st)) return false;
@@ -229,7 +231,7 @@ RETRO_API bool retro_serialize(void* data, size_t size) {
 }
 
 RETRO_API bool retro_unserialize(const void* data, size_t size) {
-    if (size < sizeof(st)) return false;
+    if (size < sizeof(st) + STATE_HEADROOM) return false; /* like strict cores: wants the full buffer */
     struct state tmp;
     memcpy(&tmp, data, sizeof(tmp));
     if (tmp.magic != 0x504E5453) return false;

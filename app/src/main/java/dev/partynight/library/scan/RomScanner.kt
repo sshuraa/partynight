@@ -78,7 +78,7 @@ class RomScanner(private val resolver: ContentResolver) {
     private fun identify(uri: Uri, file: Child, coverUri: String?): RomEntry? {
         val format = RomFormat.fromFileName(file.name) ?: return null
         val head = try {
-            resolver.openInputStream(uri)?.use { it.readUpTo(RomHeaderParser.HEADER_BYTES) }
+            resolver.openInputStream(uri)?.use { it.readUpTo(RomHeaderParser.headerBytes(format)) }
         } catch (_: Exception) {
             null // unreadable file (permission revoked, cloud placeholder, ...): skip it
         } ?: return null

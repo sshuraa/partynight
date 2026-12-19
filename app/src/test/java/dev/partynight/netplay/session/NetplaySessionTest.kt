@@ -128,6 +128,43 @@ class NetplaySessionTest {
         peers.forEach { assertFalse(it.session.status.value.paused) }
     }
 
+    @Test
+    fun repeatedFalseAlarmsPauseAutomaticChecksButManualResyncStillRepairs() {
+        val peers = createPeers(slots = listOf(1, 2), delay = 2)
+        val host = peers.first()
+        // Player 2's "GPU" keeps writing slightly different pixels into RAM: every repair is undone.
+        peers[1].emu.corruptEvery = 130
+        peers.forEach { it.session.attachEmulator(it.emu) }
+        peers.forEach { it.emu.start(3_000) }
+
+        waitUntil("automatic checks pause", timeoutMs = 60_000) { host.session.status.value.syncChecksPaused }
+        val autoResyncs = host.session.status.value.resyncs
+        assertEquals("stops after the limit", NetplaySession.MAX_AUTO_RESYNCS, autoResyncs)
+
+        // The host can still repair by hand.
+        peers[1].emu.corruptEvery = 0
+        host.session.resyncNow()
+        waitUntil("manual resync applied") { peers.all { it.session.status.value.resyncs == autoResyncs + 1 } }
+        peers.forEach { assertTrue("slot ${it.slot} finished", it.emu.join(60_000)) }
+        val from = peers.maxOf { it.emu.lastStateLoadFrame } + 1
+        assertIdenticalHistories(peers, from until 3_000L)
+        assertFalse("joiners never show the host-only notice", peers[1].session.status.value.syncChecksPaused)
+    }
+
+    @Test
+    fun joinersReceiveBootFilesBeforeBooting() {
+        val peers = createPeers(slots = listOf(1, 2, 3), delay = 2)
+        val card = ByteArray(300_000) { (it * 31 % 251).toByte() } // ~a memory card folder, zipped
+        peers[0].session.sendBootFiles(card)
+        val received = peers.drop(1).map { p ->
+            java.util.concurrent.CompletableFuture.supplyAsync { kotlinx.coroutines.runBlocking { p.session.awaitBootFiles(30_000) } }
+        }.map { it.get(40, TimeUnit.SECONDS) }
+        received.forEach { assertTrue("joiner got the exact bytes", it != null && it.contentEquals(card)) }
+        // Booting afterwards works as usual (save-data barrier follows the boot files).
+        runAll(peers, frames = 200)
+        assertIdenticalHistories(peers, 0 until 200)
+    }
+
     private fun waitUntil(what: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!condition()) {
@@ -179,6 +216,8 @@ class NetplaySessionTest {
         val history = ConcurrentHashMap<Long, Long>()        // frame -> state before running it
         val appliedPads = ConcurrentHashMap<Long, LongArray>()
         var corruptAtFrame = -1L
+        @Volatile var corruptEvery = 0L
+        @Volatile var lastStateLoadFrame = -1L
         var stopAtFrame = Long.MAX_VALUE
         var onStopped: () -> Unit = {}
 
@@ -216,6 +255,8 @@ class NetplaySessionTest {
                 appliedPads[frame] = pads.copyOf()
                 for (p in pads) state = (state xor p) * -0x61c8864680b583ebL + frame
                 if (frame == corruptAtFrame) state = state xor 0xBADL
+                val every = corruptEvery
+                if (every > 0 && frame > 0 && frame % every == 0L) state = state xor (0xBAD00L + frame)
                 frame++
                 Thread.sleep(1) // faster than real time, slow enough for the network to matter
             }
@@ -234,6 +275,7 @@ class NetplaySessionTest {
             this.state = ByteBuffer.wrap(state).long
             this.frame = frame
             hashedFrame = -1
+            lastStateLoadFrame = frame
             true
         }
     }

@@ -62,7 +62,11 @@ bool GlRenderer::init(std::string* error) {
     }
     const EGLint configAttribs[] = {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
+#ifdef __ANDROID__
         EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+#else
+        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, // desktop tests run headless
+#endif
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
         EGL_NONE,
     };
@@ -77,9 +81,15 @@ bool GlRenderer::init(std::string* error) {
         *error = "Couldn't create an OpenGL ES 3 context";
         return false;
     }
+    presentContext_ = eglCreateContext(display_, config_, context_, contextAttribs);
+    if (presentContext_ == EGL_NO_CONTEXT) {
+        *error = "Couldn't create a shared OpenGL ES 3 context";
+        return false;
+    }
     const EGLint pbufferAttribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
     pbuffer_ = eglCreatePbufferSurface(display_, config_, pbufferAttribs);
-    if (pbuffer_ == EGL_NO_SURFACE || !eglMakeCurrent(display_, pbuffer_, pbuffer_, context_)) {
+    // Presentation objects belong to our context (VAOs aren't shared between contexts).
+    if (pbuffer_ == EGL_NO_SURFACE || !eglMakeCurrent(display_, pbuffer_, pbuffer_, presentContext_)) {
         *error = "Couldn't make the GL context current";
         return false;
     }
@@ -88,8 +98,14 @@ bool GlRenderer::init(std::string* error) {
         *error = "Couldn't compile the presentation shader";
         return false;
     }
+    if (!makeCoreCurrent()) {
+        *error = "Couldn't make the GL context current";
+        return false;
+    }
     return true;
 }
+
+bool GlRenderer::makeCoreCurrent() { return eglMakeCurrent(display_, pbuffer_, pbuffer_, context_) == EGL_TRUE; }
 
 bool GlRenderer::createProgram() {
     GLuint vs = compile(GL_VERTEX_SHADER, kVertexShader);
@@ -114,24 +130,26 @@ bool GlRenderer::createProgram() {
 
 void GlRenderer::destroy() {
     if (display_ == EGL_NO_DISPLAY) return;
-    eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
-    if (swTexture_) glDeleteTextures(1, &swTexture_);
-    if (program_) glDeleteProgram(program_);
-    if (vao_) glDeleteVertexArrays(1, &vao_);
-    swTexture_ = program_ = vao_ = 0;
     setWindow(nullptr);
+    if (presentContext_ != EGL_NO_CONTEXT && eglMakeCurrent(display_, pbuffer_, pbuffer_, presentContext_)) {
+        if (program_) glDeleteProgram(program_);
+        if (vao_) glDeleteVertexArrays(1, &vao_);
+    }
+    if (makeCoreCurrent() && swTexture_) glDeleteTextures(1, &swTexture_);
+    swTexture_ = program_ = vao_ = 0;
     eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (pbuffer_ != EGL_NO_SURFACE) eglDestroySurface(display_, pbuffer_);
+    if (presentContext_ != EGL_NO_CONTEXT) eglDestroyContext(display_, presentContext_);
     if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
     eglTerminate(display_);
     display_ = EGL_NO_DISPLAY;
-    context_ = EGL_NO_CONTEXT;
+    context_ = presentContext_ = EGL_NO_CONTEXT;
     pbuffer_ = EGL_NO_SURFACE;
 }
 
 void GlRenderer::setWindow(ANativeWindow* window) {
     if (windowSurface_ != EGL_NO_SURFACE) {
-        eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
+        makeCoreCurrent(); // the window surface is never current outside present(), but be sure
         eglDestroySurface(display_, windowSurface_);
         windowSurface_ = EGL_NO_SURFACE;
     }
@@ -139,14 +157,33 @@ void GlRenderer::setWindow(ANativeWindow* window) {
     window_ = window;
     if (!window_) return;
 
-    windowSurface_ = eglCreateWindowSurface(display_, config_, window_, nullptr);
+    windowSurface_ = eglCreateWindowSurface(display_, config_, reinterpret_cast<EGLNativeWindowType>(window_), nullptr);
     if (windowSurface_ == EGL_NO_SURFACE) {
         PN_LOGE("eglCreateWindowSurface failed: 0x%x", eglGetError());
         return;
     }
-    eglMakeCurrent(display_, windowSurface_, windowSurface_, context_);
-    eglSwapInterval(display_, 0); // audio paces emulation; don't also block on vsync
-    newFrame_ = haveFrame_;      // redraw the last frame on the new surface
+    if (eglMakeCurrent(display_, windowSurface_, windowSurface_, presentContext_)) {
+        eglSwapInterval(display_, 0); // audio paces emulation; don't also block on vsync
+    }
+    makeCoreCurrent();
+    newFrame_ = haveFrame_; // redraw the last frame on the new surface
+}
+
+bool GlRenderer::setOffscreenWindow(unsigned width, unsigned height) {
+    setWindow(nullptr);
+    const EGLint attribs[] = {EGL_WIDTH, static_cast<EGLint>(width), EGL_HEIGHT, static_cast<EGLint>(height), EGL_NONE};
+    windowSurface_ = eglCreatePbufferSurface(display_, config_, attribs);
+    newFrame_ = haveFrame_;
+    return windowSurface_ != EGL_NO_SURFACE;
+}
+
+bool GlRenderer::readWindowPixel(unsigned x, unsigned y, uint32_t* rgba) {
+    if (windowSurface_ == EGL_NO_SURFACE || !eglMakeCurrent(display_, windowSurface_, windowSurface_, presentContext_)) return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glReadPixels(static_cast<GLint>(x), static_cast<GLint>(y), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    const bool ok = glGetError() == GL_NO_ERROR;
+    makeCoreCurrent();
+    return ok;
 }
 
 bool GlRenderer::acceptHwRender(const retro_hw_render_callback& request) {
@@ -172,7 +209,10 @@ bool GlRenderer::beginHw(CoreHost& host, std::string* error) {
     glGenTextures(1, &fboColor_);
     if (hwDepth_) glGenRenderbuffers(1, &fboDepth_);
     allocateFboStorage(std::max(maxW_, 640u), std::max(maxH_, 480u));
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
         *error = "Couldn't create the render target for the core";
         return false;
     }
@@ -182,8 +222,19 @@ bool GlRenderer::beginHw(CoreHost& host, std::string* error) {
 }
 
 void GlRenderer::allocateFboStorage(unsigned w, unsigned h) {
+    // Mid-game this runs in the core's context while the core keeps its own bindings cached:
+    // put back everything we change. (Before context_reset the core has no state yet.)
+    GLint texture = 0, drawFb = 0, readFb = 0, renderbuffer = 0, unpack = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFb);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFb);
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+    const bool firstTime = !hwActive_;
+
     fboW_ = w;
     fboH_ = h;
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0); // a bound PBO would turn the null data pointer into an offset
     glBindTexture(GL_TEXTURE_2D, fboColor_);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -198,8 +249,15 @@ void GlRenderer::allocateFboStorage(unsigned w, unsigned h) {
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, hwStencil_ ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
                                   GL_RENDERBUFFER, fboDepth_);
     }
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (firstTime) {
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFb));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFb));
+    glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(renderbuffer));
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
 }
 
 void GlRenderer::endHw(CoreHost& host) {
@@ -287,11 +345,22 @@ bool GlRenderer::present() {
     if (windowSurface_ == EGL_NO_SURFACE || !newFrame_ || frameW_ == 0 || frameH_ == 0) return false;
     newFrame_ = false;
 
+    // Everything the core (or our upload) queued must finish before we sample the frame. A fence in
+    // the core context that our context waits on keeps that on the GPU (no CPU stall).
+    GLsync ready = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    if (!eglMakeCurrent(display_, windowSurface_, windowSurface_, presentContext_)) {
+        PN_LOGW("Couldn't switch to the presentation context: 0x%x", eglGetError());
+        if (ready) glDeleteSync(ready);
+        return false;
+    }
+    if (ready) glWaitSync(ready, 0, GL_TIMEOUT_IGNORED);
+
     EGLint sw = 0, sh = 0;
     eglQuerySurface(display_, windowSurface_, EGL_WIDTH, &sw);
     eglQuerySurface(display_, windowSurface_, EGL_HEIGHT, &sh);
 
-    // The core shares our context and may leave any state behind; set everything we rely on.
+    // Our own context: only our state lives here, but set it all anyway (cheap and robust).
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
@@ -327,12 +396,13 @@ bool GlRenderer::present() {
     glUniform1i(uTex_, 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
 
-    if (!eglSwapBuffers(display_, windowSurface_)) {
-        PN_LOGW("eglSwapBuffers failed: 0x%x", eglGetError());
-        return false;
-    }
-    return true;
+    const bool shown = eglSwapBuffers(display_, windowSurface_) == EGL_TRUE;
+    if (!shown) PN_LOGW("eglSwapBuffers failed: 0x%x", eglGetError());
+    if (ready) glDeleteSync(ready);
+    makeCoreCurrent(); // back to the core's context for the next frame
+    return shown;
 }
 
 } // namespace pn

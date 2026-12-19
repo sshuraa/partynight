@@ -19,7 +19,7 @@ class RomHeaderParserTest {
     }
 
     private fun gcHeader(id: String, title: String, offset: Int = 0): ByteArray =
-        ByteArray(RomHeaderParser.HEADER_BYTES).also { h ->
+        ByteArray(offset + RomHeaderParser.HEADER_BYTES).also { h ->
             id.toByteArray(Charsets.US_ASCII).copyInto(h, offset)
             h[offset + 7] = 1 // revision 1
             byteArrayOf(0xC2.toByte(), 0x33, 0x9F.toByte(), 0x3D).copyInto(h, offset + 0x1C)
@@ -63,6 +63,25 @@ class RomHeaderParserTest {
         // Same disc as ISO or RVZ must produce the same fingerprint so they can play together.
         val isoOf7 = RomHeaderParser.parse("mp7.iso", RomFormat.ISO, gcHeader("GP7E01", "Mario Party 7"))!!
         assertEquals(isoOf7.fingerprint, parsedRvz.fingerprint)
+    }
+
+    @Test
+    fun parsesWiaAndCisoToTheSameFingerprintAsIso() {
+        val iso = RomHeaderParser.parse("mp6.iso", RomFormat.ISO, gcHeader("GP6E01", "Mario Party 6"))!!
+
+        val wia = gcHeader("GP6E01", "Mario Party 6", offset = 0x58).also {
+            byteArrayOf('W'.code.toByte(), 'I'.code.toByte(), 'A'.code.toByte(), 1).copyInto(it, 0)
+        }
+        assertEquals(iso.fingerprint, RomHeaderParser.parse("mp6.wia", RomFormat.WIA, wia)!!.fingerprint)
+
+        assertEquals(0x8000 + RomHeaderParser.HEADER_BYTES, RomHeaderParser.headerBytes(RomFormat.CISO))
+        val ciso = gcHeader("GP6E01", "Mario Party 6", offset = 0x8000).also { "CISO".toByteArray().copyInto(it, 0) }
+        val parsedCiso = RomHeaderParser.parse("mp6.ciso", RomFormat.CISO, ciso)!!
+        assertEquals(KnownGame.MARIO_PARTY_6, parsedCiso.knownGame)
+        assertEquals(iso.fingerprint, parsedCiso.fingerprint)
+
+        // A .ciso without the CISO magic is something else.
+        assertNull(RomHeaderParser.parse("x.ciso", RomFormat.CISO, gcHeader("GP6E01", "Mario Party 6", offset = 0x8000)))
     }
 
     @Test

@@ -124,7 +124,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 
 JNIEXPORT jlong JNICALL JNI_FN(create)(JNIEnv* env, jclass, jstring corePath, jstring romPath, jint romFd, jstring systemDir,
                                        jstring saveDir, jstring saveRamPath, jint layout, jobjectArray optionKeys,
-                                       jobjectArray optionValues) {
+                                       jobjectArray optionValues, jboolean preferVulkan) {
     std::lock_guard<std::mutex> lock(gLock);
     if (gActive) {
         PN_LOGW("Replacing a still-running emulator session");
@@ -139,6 +139,7 @@ JNIEXPORT jlong JNICALL JNI_FN(create)(JNIEnv* env, jclass, jstring corePath, js
     cfg.saveDir = toString(env, saveDir);
     cfg.saveRamPath = toString(env, saveRamPath);
     cfg.layout = static_cast<pn::InputLayout>(layout);
+    cfg.preferVulkan = preferVulkan == JNI_TRUE;
     const jsize n = optionKeys ? env->GetArrayLength(optionKeys) : 0;
     for (jsize i = 0; i < n; ++i) {
         auto k = static_cast<jstring>(env->GetObjectArrayElement(optionKeys, i));

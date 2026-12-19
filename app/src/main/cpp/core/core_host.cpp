@@ -397,12 +397,24 @@ size_t CoreHost::serializeSize() const { return gameLoaded_ ? api_->serializeSiz
 bool CoreHost::serialize(std::vector<uint8_t>& out) const {
     size_t size = serializeSize();
     if (size == 0) return false;
-    out.resize(size);
-    return api_->serialize(out.data(), size);
+    out.assign(size, 0);
+    if (!api_->serialize(out.data(), size)) return false;
+    // Some cores ask for far more room than they use (Dolphin adds 64 MB of headroom). The unused
+    // tail stays zero, so drop it: smaller quick saves and re-sync transfers. unserialize() pads the
+    // zeros back, so the core always gets exactly the buffer it wrote.
+    size_t used = size;
+    while (used > 0 && out[used - 1] == 0) --used;
+    out.resize(std::min(size, (used + 4095) & ~size_t{4095}));
+    return true;
 }
 
 bool CoreHost::unserialize(const uint8_t* data, size_t size) {
-    return gameLoaded_ && api_->unserialize(data, size);
+    if (!gameLoaded_) return false;
+    const size_t expected = api_->serializeSize();
+    if (size >= expected) return api_->unserialize(data, size);
+    std::vector<uint8_t> padded(expected, 0); // restore the zero tail serialize() trimmed
+    std::memcpy(padded.data(), data, size);
+    return api_->unserialize(padded.data(), padded.size());
 }
 
 bool CoreHost::saveStateToFile(const std::string& path) const {
@@ -553,8 +565,16 @@ bool CoreHost::handleEnvironment(unsigned cmd, void* data) {
             return true;
         }
         case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
-            *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGLES3;
+            *static_cast<unsigned*>(data) = preferredHw_;
             return true;
+        case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+            return video_->setContextNegotiation(static_cast<const retro_hw_render_context_negotiation_interface*>(data));
+        case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
+            const retro_hw_render_interface* iface = video_->hwRenderInterface();
+            if (!iface) return false;
+            *static_cast<const retro_hw_render_interface**>(data) = iface;
+            return true;
+        }
         case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT:
             return true; // we only have one context; the core owns it while running
         case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT:

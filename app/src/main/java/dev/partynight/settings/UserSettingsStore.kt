@@ -3,6 +3,8 @@ package dev.partynight.settings
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import dev.partynight.ui.theme.ThemeMode
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.partynight.BuildConfig
@@ -28,6 +30,14 @@ class UserSettingsStore(context: Context) {
         val relayMeteredApp = stringPreferencesKey("relay_metered_app")
         val relayMeteredKey = stringPreferencesKey("relay_metered_key")
         val relayServer = stringPreferencesKey("relay_server")
+        val gcBackend = stringPreferencesKey("emu_gc_backend")
+        val gcResolution = intPreferencesKey("emu_gc_resolution")
+        val gcShaders = stringPreferencesKey("emu_gc_shaders")
+        val gcWidescreen = booleanPreferencesKey("emu_gc_widescreen_hack")
+        val gcDualCore = booleanPreferencesKey("emu_gc_dual_core")
+        val n64Resolution = intPreferencesKey("emu_n64_resolution")
+        val showPerformance = booleanPreferencesKey("emu_show_performance")
+        val themeMode = stringPreferencesKey("theme_mode")
     }
 
     val romFolderUri: Flow<String?> = store.data.map { it[Keys.romFolder] }
@@ -74,6 +84,37 @@ class UserSettingsStore(context: Context) {
         it[Keys.relayServer] = clean.server
     }
     suspend fun currentRelay(): RelaySettings = relay.first()
+
+    /** Library ⋮ → Appearance: light, dark, or follow the phone. */
+    val themeMode: Flow<ThemeMode> = store.data.map { prefs ->
+        prefs[Keys.themeMode]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+    }
+    suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[Keys.themeMode] = mode.name }
+
+    /** Library ⋮ → Emulator settings. Read when a game starts. */
+    val emulator: Flow<EmulatorSettings> = store.data.map { prefs ->
+        val defaults = EmulatorSettings()
+        EmulatorSettings(
+            gameCubeBackend = prefs[Keys.gcBackend]?.let { runCatching { VideoBackend.valueOf(it) }.getOrNull() } ?: defaults.gameCubeBackend,
+            gameCubeResolution = prefs[Keys.gcResolution] ?: defaults.gameCubeResolution,
+            gameCubeShaders = prefs[Keys.gcShaders]?.let { runCatching { ShaderCompilation.valueOf(it) }.getOrNull() } ?: defaults.gameCubeShaders,
+            gameCubeWidescreenHack = prefs[Keys.gcWidescreen] ?: defaults.gameCubeWidescreenHack,
+            gameCubeDualCore = prefs[Keys.gcDualCore] ?: defaults.gameCubeDualCore,
+            n64Resolution = prefs[Keys.n64Resolution] ?: defaults.n64Resolution,
+            showPerformance = prefs[Keys.showPerformance] ?: defaults.showPerformance,
+        ).normalized()
+    }
+    suspend fun setEmulator(settings: EmulatorSettings) = store.edit {
+        val s = settings.normalized()
+        it[Keys.gcBackend] = s.gameCubeBackend.name
+        it[Keys.gcResolution] = s.gameCubeResolution
+        it[Keys.gcShaders] = s.gameCubeShaders.name
+        it[Keys.gcWidescreen] = s.gameCubeWidescreenHack
+        it[Keys.gcDualCore] = s.gameCubeDualCore
+        it[Keys.n64Resolution] = s.n64Resolution
+        it[Keys.showPerformance] = s.showPerformance
+    }
+    suspend fun currentEmulator(): EmulatorSettings = emulator.first()
 
     suspend fun currentPlayerName(): String = playerName.first()
     suspend fun currentSignalingUrl(): String = signalingUrl.first()

@@ -18,7 +18,7 @@
 
 #include "../core/core_host.h"
 #include "audio_output.h"
-#include "gl_renderer.h"
+#include "video_output.h"
 
 namespace pn {
 
@@ -45,6 +45,7 @@ struct RuntimeConfig {
     std::string saveRamPath;   // where this game's battery save (.srm) lives
     InputLayout layout = InputLayout::Generic;
     std::vector<std::pair<std::string, std::string>> options;
+    bool preferVulkan = false; // offer Vulkan to cores that can use it (Dolphin); GLES otherwise
 };
 
 // Must match EmulatorBridge.STATE_* in Kotlin
@@ -74,8 +75,9 @@ public:
     bool loadStateAt(std::vector<uint8_t> state, uint64_t frame);
     static constexpr uint64_t kHashInterval = 120; // every 2 s at 60 fps
 
-    /** [state, fps*100, frames, width, height, sampleRate, hwRender, netFrame, stalled] */
-    static constexpr int kStatsSize = 9;
+    /** [state, fps*100, frames, width, height, sampleRate, videoBackend, netFrame, stalled, targetFps*100]
+     *  videoBackend: 0 software, 1 OpenGL ES, 2 Vulkan. */
+    static constexpr int kStatsSize = 10;
     void stats(int32_t out[kStatsSize]) const;
     std::string takeMessage();
     std::string coreInfo() const;
@@ -93,7 +95,7 @@ private:
     void drainCommands();
 
     RuntimeConfig config_;
-    GlRenderer renderer_;
+    VideoOutput renderer_;
     AudioOutput audio_;
     std::unique_ptr<CoreHost> host_;
 
@@ -109,7 +111,8 @@ private:
     std::atomic<int> fpsX100_{0};
     std::atomic<uint64_t> frames_{0};
     std::atomic<int> width_{0}, height_{0}, sampleRate_{0};
-    std::atomic<bool> hwRender_{false};
+    std::atomic<int> videoBackend_{0};
+    std::atomic<int> targetFpsX100_{0};
     std::unique_ptr<FrameSync> frameSync_;
     uint64_t netFrame_ = 0;              // emulation thread only
     uint64_t hashedFrame_ = UINT64_MAX;  // emulation thread only

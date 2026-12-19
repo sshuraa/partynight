@@ -39,6 +39,8 @@ enum class RomFormat(val extension: String, val platform: Platform) {
     ISO("iso", Platform.GAMECUBE),
     GCM("gcm", Platform.GAMECUBE),
     RVZ("rvz", Platform.GAMECUBE),
+    WIA("wia", Platform.GAMECUBE),   // RVZ's older sibling, same container header
+    CISO("ciso", Platform.GAMECUBE), // compact ISO: 32 KB block map, then plain disc data
     ;
 
     companion object {

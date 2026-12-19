@@ -14,6 +14,8 @@ add_library(partynight_bridge SHARED
     core/core_host.cpp
     core/input_mapper.cpp
     android/gl_renderer.cpp
+    android/vk_renderer.cpp
+    android/video_output.cpp
     android/audio_output.cpp
     android/emulator_runtime.cpp
     android/jni_bridge.cpp

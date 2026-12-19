@@ -60,7 +60,26 @@ enum class CoreId(
         platform = Platform.GAMECUBE,
         layout = NativeBridge.LAYOUT_GAMECUBE,
         saveDirName = "gamecube",
-        defaultOptions = emptyMap(), // experimental on Android; tune once it boots on real hardware
+        // Keys and values checked against the core's option table (DolphinLibretro/Common/Options.cpp).
+        defaultOptions = mapOf(
+            "dolphin_renderer" to "Hardware",                // GLES on the app's EGL context
+            "dolphin_efb_scale" to "2",                      // 2x internal resolution: sharp on 1080p handhelds
+            "dolphin_shader_compilation_mode" to "1",        // ubershaders only: no stutter, and avoids an Adreno 7xx/8xx colour bug
+            "dolphin_osd_enabled" to "disabled",             // the app shows its own status
+            "dolphin_skip_gc_bios" to "enabled",
+            "dolphin_enable_gamecube_mic" to "disabled",     // MP6/7 skip mic minigames without one
+            "dolphin_cheats_enabled" to "disabled",
+            "dolphin_fast_disc_speed" to "disabled",
+        ),
+        // Dolphin's own NetPlay rules: one CPU thread (dual core isn't deterministic), stock clock,
+        // HLE audio, no CPU reads of GPU output. Per-game fixes come from Sys/GameSettings, identical
+        // in every copy of the app. The clock and memory card are synced separately (DolphinFiles).
+        netplayOptions = mapOf(
+            "dolphin_main_cpu_thread" to "disabled",
+            "dolphin_cpu_clock_rate" to "1.00",
+            "dolphin_dsp_hle" to "enabled",
+            "dolphin_efb_access_enable" to "disabled",
+        ),
     ),
     TEST_CORE(
         displayName = "Bridge test core",

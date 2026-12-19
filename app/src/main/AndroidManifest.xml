@@ -13,6 +13,7 @@
     <application
         android:name=".PartyNightApp"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:icon="@android:drawable/sym_def_app_icon"
         android:label="@string/app_name"
         android:supportsRtl="true"

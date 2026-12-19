@@ -52,21 +52,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.partynight.netplay.lobby.ChatLine
 import dev.partynight.protocol.ChatRules
+import dev.partynight.ui.theme.PartyColors
 import kotlinx.coroutines.delay
 
 /** How long a new message stays on screen while the chat is closed. */
 private const val POPUP_MS = 7_000L
 private const val POPUP_LINES = 3
-private val PanelColor = Color(0xCC101225)
+private val PanelColor = PartyColors.Hud
 
 /** Player colors, as in the games: P1 red, P2 blue, P3 green, P4 yellow. */
-fun slotColor(slot: Int): Color = when (slot) {
-    1 -> Color(0xFFFF5A52)
-    2 -> Color(0xFF4FA3FF)
-    3 -> Color(0xFF5BD46A)
-    4 -> Color(0xFFFFD84D)
-    else -> Color.White.copy(alpha = 0.6f)
-}
+fun slotColor(slot: Int): Color = if (slot in 1..4) PartyColors.player(slot) else Color.White.copy(alpha = 0.6f)
 
 /**
  * The open chat (left side, shown with the in-game menu): history plus a text box.

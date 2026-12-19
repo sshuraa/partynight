@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.partynight.ui.theme.PartyColors
 import dev.partynight.emulator.CoreId
 import dev.partynight.emulator.EmulatorState
 import dev.partynight.netplay.session.NetplaySession
@@ -73,6 +74,7 @@ fun EmulatorScreen(viewModel: EmulatorViewModel, netplaySlot: Int, onQuit: () ->
     val inProgress = state is EmulatorUiState.Running && net?.phase !is NetplaySession.Phase.Ended
     val askToLeave = { if (inProgress) confirmLeave = true else onQuit() }
     val userPaused by viewModel.userPaused.collectAsStateWithLifecycle()
+    val showPerformance by viewModel.showPerformance.collectAsStateWithLifecycle()
     val isHost = viewModel.netplay?.isHost == true
     val paused = inProgress && (net?.paused == true || (net == null && userPaused))
 
@@ -113,10 +115,10 @@ fun EmulatorScreen(viewModel: EmulatorViewModel, netplaySlot: Int, onQuit: () ->
         )
 
         when (val s = state) {
-            EmulatorUiState.Loading -> CenterCard {
+            is EmulatorUiState.Loading -> CenterCard {
                 CircularProgressIndicator()
                 Spacer(Modifier.height(12.dp))
-                Text("Starting emulator…", color = Color.White)
+                Text(s.message, color = Color.White)
             }
 
             is EmulatorUiState.CoreMissing -> CenterCard {
@@ -143,7 +145,9 @@ fun EmulatorScreen(viewModel: EmulatorViewModel, netplaySlot: Int, onQuit: () ->
             }
 
             is EmulatorUiState.Running -> {
-                StatsChip(s, netplaySlot, viewModel.netplay?.inputDelay, net?.resyncs ?: 0, Modifier.align(Alignment.TopEnd).padding(12.dp))
+                if (showPerformance) {
+                    StatsChip(s, netplaySlot, viewModel.netplay?.inputDelay, net?.resyncs ?: 0, Modifier.align(Alignment.TopEnd).padding(12.dp))
+                }
                 if (!paused && (s.stats.state == EmulatorState.WAITING_FOR_SURFACE || s.stats.state == EmulatorState.PAUSED)) {
                     Text("Paused", color = Color.White, modifier = Modifier.align(Alignment.Center))
                 }
@@ -169,7 +173,7 @@ fun EmulatorScreen(viewModel: EmulatorViewModel, netplaySlot: Int, onQuit: () ->
         ) {
             // Stand-in for the full quick menu (next modules): enough to exercise save states.
             Row(
-                Modifier.padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xCC101225)).padding(8.dp),
+                Modifier.padding(12.dp).clip(RoundedCornerShape(16.dp)).background(PartyColors.Hud).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (viewModel.canUseSaveStates) {
@@ -187,6 +191,9 @@ fun EmulatorScreen(viewModel: EmulatorViewModel, netplaySlot: Int, onQuit: () ->
                             },
                         )
                     }
+                }
+                if (isHost && net != null && net.phase is NetplaySession.Phase.Running) {
+                    OutlinedButton(onClick = { viewModel.resyncNow(); menuVisible = false }) { Text("Re-sync") }
                 }
                 Button(onClick = { askToLeave() }) { Text(if (netplaySlot == 0) "Quit" else "Leave game") }
             }
@@ -226,7 +233,7 @@ fun EmulatorScreen(viewModel: EmulatorViewModel, netplaySlot: Int, onQuit: () ->
 @Composable
 private fun PausedCard(online: Boolean, canResume: Boolean, onResume: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xE6101225)).padding(horizontal = 32.dp, vertical = 20.dp),
+        modifier.clip(RoundedCornerShape(20.dp)).background(PartyColors.HudStrong).padding(horizontal = 32.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Paused", color = Color.White, fontWeight = FontWeight.Black, fontSize = 28.sp)
@@ -297,7 +304,7 @@ private fun NetplayOverlay(status: NetplaySession.Status, isHost: Boolean, onQui
 private fun Banner(text: String, spinner: Boolean) {
     Box(Modifier.fillMaxSize().padding(top = 16.dp), contentAlignment = Alignment.TopCenter) {
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Color(0xDD101225)).padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.clip(RoundedCornerShape(50)).background(PartyColors.Hud).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -314,7 +321,15 @@ private fun StatsChip(s: EmulatorUiState.Running, netplaySlot: Int, inputDelay: 
         horizontalAlignment = Alignment.End,
     ) {
         Text(
-            "%.1f fps · %dx%d%s".format(s.stats.fps, s.stats.width, s.stats.height, if (s.stats.hwRendering) " · GL" else ""),
+            buildString {
+                append("%.1f".format(s.stats.fps))
+                // PAL (European) games run at 50 by design; show the target so 50 doesn't look like slowdown.
+                if (s.stats.targetFps > 0f) append("/%.0f".format(s.stats.targetFps))
+                append(" fps")
+                if (s.stats.isPal) append(" PAL")
+                append(" · %dx%d".format(s.stats.width, s.stats.height))
+                if (s.stats.videoLabel.isNotEmpty()) append(" · ").append(s.stats.videoLabel)
+            },
             color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
         )
         Text(

@@ -92,9 +92,10 @@ void EmulatorRuntime::stats(int32_t out[kStatsSize]) const {
     out[3] = width_.load();
     out[4] = height_.load();
     out[5] = sampleRate_.load();
-    out[6] = hwRender_.load() ? 1 : 0;
+    out[6] = videoBackend_.load();
     out[7] = static_cast<int32_t>(netFrameStat_.load() & 0x7FFFFFFF);
     out[8] = stalled_.load() ? 1 : 0;
+    out[9] = targetFpsX100_.load();
 }
 
 std::string EmulatorRuntime::takeMessage() {
@@ -137,7 +138,9 @@ void EmulatorRuntime::threadMain() {
         return;
     }
 
+    renderer_.setPreferVulkan(config_.preferVulkan);
     host_ = std::make_unique<CoreHost>(&renderer_, this, HostPaths{config_.systemDir, config_.saveDir});
+    if (config_.preferVulkan) host_->setPreferredHwContext(RETRO_HW_CONTEXT_VULKAN);
     host_->setInputLayout(config_.layout); // before load: descriptors arrive during retro_load_game
     for (const auto& [key, value] : config_.options) host_->setOptionOverride(key, value);
 
@@ -147,9 +150,14 @@ void EmulatorRuntime::threadMain() {
             std::lock_guard<std::mutex> lock(mutex_);
             coreInfo_ = host_->coreName() + " " + host_->coreVersion();
         }
-        renderer_.setPixelFormat(host_->pixelFormat());
-        hwRender_ = host_->usesHwRender();
-        if (host_->usesHwRender()) ok = renderer_.beginHw(*host_, &error);
+        ok = renderer_.begin(*host_, &error);
+        if (ok) {
+            const std::string video = renderer_.describe();
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!video.empty()) coreInfo_ += " · " + video;
+        }
+        videoBackend_ = renderer_.hardware() ? static_cast<int>(renderer_.backend()) : 0;
+        targetFpsX100_ = static_cast<int>(host_->avInfo().timing.fps * 100.0 + 0.5);
     }
 
     if (ok) {
@@ -161,7 +169,7 @@ void EmulatorRuntime::threadMain() {
         fail(error);
     }
 
-    renderer_.endHw(*host_);
+    renderer_.end(*host_);
     host_->unload();
     host_.reset();
     audio_.close();
@@ -226,6 +234,7 @@ void EmulatorRuntime::runLoop() {
         const uint64_t frames = ++frames_;
         width_ = static_cast<int>(renderer_.frameWidth());
         height_ = static_cast<int>(renderer_.frameHeight());
+        targetFpsX100_ = static_cast<int>(host_->avInfo().timing.fps * 100.0 + 0.5); // can change (SET_SYSTEM_AV_INFO)
         if (host_->shutdownRequested()) break;
         if (frames % 600 == 0) host_->flushSaveRam(config_.saveRamPath, false); // ~every 10 s, only if changed
         std::string coreMessage = host_->takeMessage();

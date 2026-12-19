@@ -6,5 +6,6 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="window_background">#FF0E1020</color>
+    <!-- Matches the Compose background for the theme the phone is in (values-night for dark). -->
+    <color name="window_background">#FFF6F2FD</color>
 </resources>

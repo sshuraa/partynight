@@ -28,6 +28,15 @@ public:
     /** data == RETRO_HW_FRAME_BUFFER_VALID for HW frames, nullptr for "repeat last frame". */
     virtual void onVideoFrame(const void* data, unsigned width, unsigned height, size_t pitch) = 0;
     virtual void onGeometryChanged(const retro_game_geometry& geometry) = 0;
+
+    // ---- Vulkan cores (optional; the defaults mean "no Vulkan") ----
+    /** The core's retro_hw_render_context_negotiation_interface (Vulkan: it creates the device). */
+    virtual bool setContextNegotiation(const retro_hw_render_context_negotiation_interface* iface) {
+        (void)iface;
+        return false;
+    }
+    /** RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: valid from context_reset on. */
+    virtual const retro_hw_render_interface* hwRenderInterface() { return nullptr; }
 };
 
 class AudioSink {
@@ -68,6 +77,8 @@ public:
     void setOptionOverride(const std::string& key, const std::string& value);
     std::string optionValue(const std::string& key) const;
     void setInputLayout(InputLayout layout);
+    /** What GET_PREFERRED_HW_RENDER answers (e.g. Vulkan for Dolphin when chosen in settings). */
+    void setPreferredHwContext(retro_hw_context_type type) { preferredHw_ = type; }
     /** Thread-safe: latest pad state for a port, applied at the start of the next frame. */
     void setPad(unsigned port, uint64_t packed);
 
@@ -144,6 +155,7 @@ private:
     retro_pixel_format pixelFormat_ = RETRO_PIXEL_FORMAT_0RGB1555;
 
     bool hwRequested_ = false;
+    retro_hw_context_type preferredHw_ = RETRO_HW_CONTEXT_OPENGLES3;
     retro_hw_render_callback hw_{};
 
     mutable std::mutex optionsMutex_;

@@ -7,6 +7,8 @@ import android.system.Os
 import android.view.Surface
 import dev.partynight.emulator.bridge.FrameSync
 import dev.partynight.emulator.bridge.NativeBridge
+import dev.partynight.settings.EmulatorSettings
+import dev.partynight.emulator.dolphin.DolphinFiles
 import dev.partynight.library.model.RomEntry
 import dev.partynight.protocol.PadState
 import kotlinx.coroutines.Dispatchers
@@ -24,15 +26,34 @@ data class EmulatorStats(
     val width: Int,
     val height: Int,
     val sampleRate: Int,
-    val hwRendering: Boolean,
+    /** NativeBridge.VIDEO_*: software frames, OpenGL ES or Vulkan. */
+    val videoBackend: Int = 0,
     /** Netplay: the frame the emulator is on (identical timeline on every peer). */
     val netFrame: Int = 0,
     /** Netplay: waiting for other players' inputs right now. */
     val stalled: Boolean = false,
-)
+    /** The game's own frame rate: about 60 for NTSC (US/Japan) releases, 50 for PAL (Europe). */
+    val targetFps: Float = 0f,
+) {
+    val videoLabel: String
+        get() = when (videoBackend) {
+            NativeBridge.VIDEO_VULKAN -> "Vulkan"
+            NativeBridge.VIDEO_GLES -> "GLES"
+            else -> ""
+        }
+
+    /** PAL games run at 50 fps by design; that's full speed for them, not slowdown. */
+    val isPal: Boolean get() = targetFps in 45f..55f
+}
 
 /** How an online game is launched. The [frameSync] engine then drives every frame. */
 class NetplayLaunch(val isHost: Boolean, val frameSync: FrameSync)
+
+/**
+ * GameCube online games: boot from [saveDir] (a session folder holding the host's memory card)
+ * with the clock fixed at [rtcSeconds], identical on every console.
+ */
+class DolphinNetplayBoot(val saveDir: File, val rtcSeconds: Long)
 
 /** What the netplay engine needs from the emulator. All calls may block briefly; call off the main thread. */
 interface EmulatorControl {
@@ -115,7 +136,7 @@ class EmulatorSession private constructor(
     override fun loadStateAt(state: ByteArray, frame: Long): Boolean = !closed && NativeBridge.loadStateAt(handle, state, frame)
 
     fun stats(): EmulatorStats {
-        if (closed) return EmulatorStats(EmulatorState.STOPPED, 0f, 0, 0, 0, 0, false)
+        if (closed) return EmulatorStats(EmulatorState.STOPPED, 0f, 0, 0, 0, 0)
         synchronized(statsBuffer) {
             NativeBridge.getStats(handle, statsBuffer)
             return EmulatorStats(
@@ -125,9 +146,10 @@ class EmulatorSession private constructor(
                 width = statsBuffer[3],
                 height = statsBuffer[4],
                 sampleRate = statsBuffer[5],
-                hwRendering = statsBuffer[6] == 1,
+                videoBackend = statsBuffer[6],
                 netFrame = statsBuffer[7],
                 stalled = statsBuffer[8] == 1,
+                targetFps = statsBuffer[9] / 100f,
             )
         }
     }
@@ -154,12 +176,23 @@ class EmulatorSession private constructor(
          * [netplay] non-null = online game: inputs come from the engine, and joiners don't touch their
          * own battery save (everyone plays on the host's save; the host's file is the one updated).
          */
-        fun create(context: Context, core: CoreId, rom: RomEntry?, netplay: NetplayLaunch? = null): EmulatorSession {
+        fun create(
+            context: Context,
+            core: CoreId,
+            rom: RomEntry?,
+            netplay: NetplayLaunch? = null,
+            dolphinBoot: DolphinNetplayBoot? = null,
+            settings: EmulatorSettings = EmulatorSettings(),
+        ): EmulatorSession {
             if (!core.isInstalled(context)) throw CoreNotInstalledException(core)
 
             val files = context.filesDir
             val systemDir = File(files, "system").apply { mkdirs() }
-            val saveDir = File(files, "saves/${core.saveDirName}").apply { mkdirs() }
+            val saveDir = (dolphinBoot?.saveDir ?: offlineSaveDir(context, core)).apply { mkdirs() }
+            if (core == CoreId.DOLPHIN) {
+                DolphinFiles.ensureSys(context, systemDir)
+                DolphinFiles.writeConfig(File(saveDir, "User"), dolphinBoot?.rtcSeconds)
+            }
             val gameKey = rom?.let { safeName("${it.fingerprint.gameId}-${it.title}") } ?: "testcore"
             val statesDir = File(files, "states/${core.saveDirName}/$gameKey").apply { mkdirs() }
 
@@ -175,8 +208,9 @@ class EmulatorSession private constructor(
                 Os.symlink("/proc/self/fd/${descriptor.fd}", link.path)
             }
 
-            val options = core.defaultOptions + (if (netplay != null) core.netplayOptions else emptyMap())
-            val saveRamPath = if (netplay != null && !netplay.isHost) "" else File(saveDir, "$gameKey.srm").path
+            val options = EmulatorSettings.optionsFor(core, settings, online = netplay != null)
+            // Dolphin keeps memory cards itself (GCI folders under User/), it has no battery save.
+            val saveRamPath = if ((netplay != null && !netplay.isHost) || core == CoreId.DOLPHIN) "" else File(saveDir, "$gameKey.srm").path
             val handle = NativeBridge.create(
                 corePath = core.libraryFile(context).path,
                 romPath = link?.path ?: "",
@@ -187,6 +221,7 @@ class EmulatorSession private constructor(
                 layout = core.layout,
                 optionKeys = options.keys.toTypedArray(),
                 optionValues = options.values.toTypedArray(),
+                preferVulkan = settings.preferVulkan(core),
             )
             if (netplay != null && !NativeBridge.setFrameSync(handle, netplay.frameSync)) {
                 NativeBridge.destroy(handle)
@@ -195,6 +230,9 @@ class EmulatorSession private constructor(
             }
             return EmulatorSession(handle, core, descriptor, link, statesDir)
         }
+
+        /** Where a core keeps saves outside online play (Dolphin: User/ with its memory cards). */
+        fun offlineSaveDir(context: Context, core: CoreId) = File(context.filesDir, "saves/${core.saveDirName}")
 
         private fun safeName(name: String) = name.replace(Regex("""[^\w.\- ()\[\]]"""), "_").take(120)
     }

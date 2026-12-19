@@ -45,7 +45,12 @@ import kotlin.concurrent.withLock
  * Pause: the host stops confirming frames past the last one it already sent, so every peer runs
  * up to exactly that frame and waits there; resuming just lets confirmations flow again.
  * Desync: every 120 frames peers compare a RAM hash. On a mismatch the host freezes the timeline,
- * captures a save state, ships it to joiners, and everyone continues from that frame.
+ * captures a save state, ships it to joiners, and everyone continues from that frame. If that keeps
+ * happening (some games write GPU output into RAM, which can differ slightly between GPUs without the
+ * game itself drifting), automatic checks pause after [MAX_AUTO_RESYNCS] and the host can still
+ * re-sync by hand ([resyncNow]).
+ * Boot files: for GameCube the host sends its memory card and clock *before* anyone boots
+ * ([sendBootFiles] / [awaitBootFiles]); battery saves (N64) still go over SAVE_RAM after boot.
  *
  * Threads: [onFrame]/[onStateCaptured] run on the emulation thread; network callbacks on WebRTC
  * threads; blob transfers in coroutines. Shared state is guarded by [lock].
@@ -75,6 +80,8 @@ class NetplaySession(
         val leftPlayers: Set<Int> = emptySet(),
         /** The host paused the game for everyone. */
         val paused: Boolean = false,
+        /** Host only: automatic desync checks stopped after repeated re-syncs (manual re-sync still works). */
+        val syncChecksPaused: Boolean = false,
     )
 
     private val _status = MutableStateFlow(Status(Phase.SyncingSave))
@@ -113,6 +120,8 @@ class NetplaySession(
     private var lastAppliedStateFrame = -1L // joiner: newest resync state applied
     private var paused = false              // host: paused for everyone; joiner: what the host announced
     private var pauseLimit = Long.MAX_VALUE // host: no confirmations past this frame while paused
+    private val autoResyncTimes = ArrayDeque<Long>() // host: when recent automatic re-syncs started
+    private var syncChecksPaused = false
 
     private val localHashes = HashMap<Long, Long>()                  // frame -> our hash
     private val remoteHashes = HashMap<Long, MutableMap<Int, Long>>() // host: frame -> slot -> hash
@@ -123,6 +132,8 @@ class NetplaySession(
     private val nextBlobId = AtomicInteger(1)
     private val pendingAcks = mutableMapOf<Int, CompletableDeferred<Unit>>() // blobId -> ack (guarded by itself)
     private val blobReceiver = BlobCodec.Receiver(::onBlobReceived) { end("Transfer from the host failed: $it") }
+    private val bootFiles = CompletableDeferred<ByteArray>()          // joiner: what the host sent before boot
+    @Volatile private var bootFilesSending: kotlinx.coroutines.Job? = null // host: transfer in flight
 
     init {
         // Before the first frame runs, frames < D have no inputs scheduled: they're neutral for all.
@@ -138,6 +149,8 @@ class NetplaySession(
         if (!isHost) return
         scope.launch(Dispatchers.IO) {
             if (!control.awaitLoaded()) return@launch end("The game failed to start")
+            // One transfer at a time per joiner: the boot files (if any) finish before the save goes.
+            bootFilesSending?.join()
             val save = control.readSaveRam() ?: ByteArray(0)
             val joiners = lock.withLock { active - localSlot }
             val ok = joiners.all { sendBlobAndAwaitAck(it, BlobCodec.Kind.SAVE_RAM, save, 0) }
@@ -176,6 +189,30 @@ class NetplaySession(
         _status.value = _status.value.copy(paused = pause, stalled = false, waitingFor = emptySet())
     }
 
+    /**
+     * Host only: files every joiner needs before booting (see BlobCodec.Kind.BOOT_FILES). Call before
+     * [attachEmulator]; it doesn't wait for the transfer, the save-data barrier after boot does.
+     */
+    fun sendBootFiles(data: ByteArray) {
+        if (!isHost) return
+        bootFilesSending = scope.launch(Dispatchers.IO) {
+            val joiners = lock.withLock { active - localSlot }
+            val ok = joiners.all { sendBlobAndAwaitAck(it, BlobCodec.Kind.BOOT_FILES, data, 0) }
+            if (!ok) end("A player didn't receive the memory card")
+        }
+    }
+
+    /** Joiner only: waits for the host's boot files. Null on timeout or if the session ended. */
+    suspend fun awaitBootFiles(timeoutMs: Long = BOOT_FILES_TIMEOUT_MS): ByteArray? =
+        if (isHost) null else withTimeoutOrNull(timeoutMs) { runCatching { bootFiles.await() }.getOrNull() }
+
+    /** Host only: re-sync everyone to the host's state now (the "Re-sync" menu button). */
+    fun resyncNow() {
+        if (!isHost) return
+        val outgoing = lock.withLock { startResyncLocked() }
+        outgoing.forEach { it() }
+    }
+
     fun setLocalPad(pad: PadState) {
         localPad = pad.pack()
     }
@@ -187,6 +224,7 @@ class NetplaySession(
             confirmedChanged.signalAll()
         }
         synchronized(pendingAcks) { pendingAcks.values.forEach { it.cancel() } }
+        bootFiles.cancel()
         transport.setInputListener(null)
         transport.setGameListener(null)
         _status.value = _status.value.copy(phase = Phase.Ended(reason), stalled = false, waitingFor = emptySet())
@@ -432,10 +470,23 @@ class NetplaySession(
 
     /** Host: compare our RAM hash for [frame] with every joiner's that has arrived. */
     private fun compareHashesLocked(frame: Long): List<() -> Unit> {
+        if (syncChecksPaused) return emptyList()
         val ours = localHashes[frame] ?: return emptyList()
         val theirs = remoteHashes[frame] ?: return emptyList()
         if (theirs.values.all { it == ours }) return emptyList()
-        return startResyncLocked()
+        val now = System.nanoTime()
+        while (autoResyncTimes.isNotEmpty() && now - autoResyncTimes.first() > AUTO_RESYNC_WINDOW_NANOS) autoResyncTimes.removeFirst()
+        if (autoResyncTimes.size >= MAX_AUTO_RESYNCS) {
+            // Mismatches keep coming right after repairs: most likely harmless GPU output in RAM that
+            // differs between GPUs, not the game drifting. Stop interrupting play; manual re-sync stays.
+            syncChecksPaused = true
+            _status.value = _status.value.copy(syncChecksPaused = true)
+            return emptyList()
+        }
+        val wasResyncing = resyncing
+        val sends = startResyncLocked()
+        if (!wasResyncing && resyncing) autoResyncTimes.addLast(now)
+        return sends
     }
 
     private fun startResyncLocked(): List<() -> Unit> {
@@ -451,6 +502,12 @@ class NetplaySession(
 
     /** Joiner: the host's save data or a resync state arrived. */
     private fun onBlobReceived(header: BlobCodec.Header, data: ByteArray) {
+        if (header.kind == BlobCodec.Kind.BOOT_FILES) {
+            // Arrives before our emulator exists: hand it over and confirm right away.
+            bootFiles.complete(data)
+            transport.sendControlTo(HOST_SLOT, ControlMessage.BlobAck(header.id))
+            return
+        }
         scope.launch(Dispatchers.IO) {
             val control = emulator.await()
             if (!control.awaitLoaded()) return@launch end("The game failed to start")
@@ -468,6 +525,7 @@ class NetplaySession(
                         setPhase(Phase.Running)
                     }
                 }
+                BlobCodec.Kind.BOOT_FILES -> true // handled above
             }
             if (ok) transport.sendControlTo(HOST_SLOT, ControlMessage.BlobAck(header.id))
             else end("Couldn't apply the game data from the host")
@@ -517,13 +575,16 @@ class NetplaySession(
         if (updated != current) _status.value = updated
     }
 
-    private companion object {
+    internal companion object {
         /** Frames of history kept (~17 s). Peers can never drift further apart than D frames. */
         const val RING = 1024
         const val WAIT_MS = 12L
         const val HASH_KEEP_FRAMES = 120L
         const val BULK_HIGH_WATER = 1L shl 20 // 1 MB queued on the bulk channel
         const val BLOB_ACK_TIMEOUT_MS = 60_000L
+        const val BOOT_FILES_TIMEOUT_MS = 60_000L
+        const val MAX_AUTO_RESYNCS = 3
+        val AUTO_RESYNC_WINDOW_NANOS = TimeUnit.MINUTES.toNanos(5)
         val STALL_NOTICE_NANOS = TimeUnit.MILLISECONDS.toNanos(300)
     }
 }

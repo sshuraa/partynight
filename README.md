@@ -10,10 +10,11 @@ libretro cores, WebRTC netplay with room codes.
 | ROM library (folder picker, N64/GC/RVZ detection, cover grid) | built |
 | Lobby: room codes, slots P1–P4, ping, netcode settings | built |
 | Signaling server | built |
-| Emulator bridge: libretro host, GLES3 video, Oboe audio, save RAM/states, basic gamepad | built |
+| Emulator bridge: libretro host, GLES3 and Vulkan video, Oboe audio, save RAM/states, basic gamepad | built |
+| Emulator settings: video backend, resolution, shaders, performance overlay | built |
 | Netplay engine: lockstep input sync, save sync, desync detection + automatic resync | built |
 | Internet play: built-in online lobby (no server), free relay, direct/relayed indicator | built |
-| GameCube | next |
+| GameCube: Dolphin core, ISO/GCM/RVZ/WIA/CISO, online play with synced memory cards | built |
 
 ## Requirements
 
@@ -37,6 +38,9 @@ The N64 and GameCube cores are GPL-licensed libretro builds, downloaded rather t
 ```bash
 ./gradlew :app:fetchLibretroCores     # Mupen64Plus-Next + Dolphin, arm64, into app/src/main/jniLibs
 ```
+
+Dolphin's data files (per-game fixes, fonts, shaders) are a small GameCube-only subset of Dolphin's
+`Sys` folder, committed as `app/src/main/assets/dolphin/sys.zip` and unpacked on first launch.
 
 They're arm64-only, so play on a real phone. The Android emulator (x86_64) can still run the UI, lobby and
 the built-in **emulator self-test** (Library ⋮ → *Run emulator self-test*): moving squares per controller,
@@ -101,3 +105,4 @@ reports, and the core's own log lines.
 
 The app ships no games and no BIOS files. Use only games you own and dumped yourself.
 The libretro cores this project will bundle are GPL-licensed.
+The app's fonts, Lilita One and Nunito, are under the SIL Open Font License (texts in `app/src/main/assets/licenses`).

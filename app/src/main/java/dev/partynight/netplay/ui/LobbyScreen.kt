@@ -7,6 +7,24 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.unit.Dp
+import dev.partynight.ui.theme.PartyTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,9 +93,7 @@ import dev.partynight.protocol.MAX_PLAYERS
 import dev.partynight.protocol.NetcodeMode
 import dev.partynight.protocol.NetcodeSettings
 import dev.partynight.protocol.RoomCode
-import dev.partynight.ui.theme.PartyColors
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LobbyScreen(
     viewModel: LobbyViewModel,
@@ -95,148 +111,244 @@ fun LobbyScreen(
     val exit = { viewModel.leave(); onExit() }
     BackHandler(onBack = exit)
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text(if (viewModel.isHostMode) "Host game" else "Join game") },
-                navigationIcon = {
-                    IconButton(onClick = exit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Leave lobby") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            when (val s = state) {
+    val savedName by viewModel.playerName.collectAsStateWithLifecycle()
+    LobbyLayout(
+        state = state,
+        isHostMode = viewModel.isHostMode,
+        savedName = savedName,
+        onExit = exit,
+        onJoin = { name, code -> viewModel.setPlayerName(name); viewModel.join(code) },
+        onRetry = viewModel::retry,
+        actions = RoomActions(
+            onStart = viewModel::startGame,
+            onMode = viewModel::setMode,
+            onAutoDelay = viewModel::setAutoDelay,
+            onDelayFrames = viewModel::setDelayFrames,
+        ),
+    )
+}
+
+/** What the host can do in the room (the lobby view model, or no-ops in screenshot tests). */
+class RoomActions(
+    val onStart: () -> Unit = {},
+    val onMode: (NetcodeMode) -> Unit = {},
+    val onAutoDelay: (Boolean) -> Unit = {},
+    val onDelayFrames: (Int) -> Unit = {},
+)
+
+/** The lobby without its view model. */
+@Composable
+fun LobbyLayout(
+    state: LobbyState,
+    isHostMode: Boolean,
+    savedName: String,
+    onExit: () -> Unit,
+    onJoin: (name: String, code: String) -> Boolean,
+    onRetry: () -> Unit,
+    actions: RoomActions,
+) {
+    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 24.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Leave lobby") }
+            Spacer(Modifier.width(4.dp))
+            Text(if (isHostMode) "Host game" else "Join game", style = MaterialTheme.typography.titleLarge)
+        }
+        Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+            when (state) {
                 LobbyState.Idle ->
-                    if (viewModel.isHostMode) Centered { CircularProgressIndicator() }
-                    else JoinForm(viewModel)
+                    if (isHostMode) Centered { CircularProgressIndicator() }
+                    else JoinForm(savedName, onJoin)
 
                 is LobbyState.Connecting -> Centered {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(16.dp))
-                    Text(s.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(state.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 is LobbyState.Failed -> Centered {
-                    Text("Couldn't connect", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                    Text("Couldn't connect", style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text(s.message, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        state.message,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(max = 480.dp),
+                    )
                     Spacer(Modifier.height(24.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = exit) { Text("Back to library") }
-                        if (!viewModel.isHostMode) Button(onClick = viewModel::retry) { Text("Try again") }
+                        FilledTonalButton(onClick = onExit) { Text("Back to library") }
+                        if (!isHostMode) Button(onClick = onRetry) { Text("Try again") }
                     }
                 }
 
-                is LobbyState.InRoom -> RoomView(s, viewModel)
+                is LobbyState.InRoom -> RoomView(state, actions)
             }
         }
+    }
     }
 }
 
 // ---------------------------------------------------------------------------------- join form
 
 @Composable
-private fun JoinForm(viewModel: LobbyViewModel) {
-    val savedName by viewModel.playerName.collectAsStateWithLifecycle()
+private fun JoinForm(savedName: String, onJoin: (name: String, code: String) -> Boolean) {
     var name by remember(savedName) { mutableStateOf(savedName) }
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var codeFocused by remember { mutableStateOf(false) }
+    val codeFocus = remember { FocusRequester() }
 
     val submit = {
-        viewModel.setPlayerName(name)
-        if (!viewModel.join(code)) error = "Room codes are 6 letters/numbers, like ${RoomCode.format("K7PQ2M")}"
+        if (!onJoin(name, code)) error = "Room codes are 6 letters or numbers, like ${RoomCode.format("K7PQ2M")}"
     }
+    LaunchedEffect(Unit) { runCatching { codeFocus.requestFocus() } }
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Enter the room code your friend shared.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(
-            value = code,
-            onValueChange = { code = RoomCode.sanitizePartial(it); error = null },
-            label = { Text("Room code") },
-            singleLine = true,
-            isError = error != null,
-            supportingText = { error?.let { Text(it) } },
-            textStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 8.sp),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it.take(16) },
-            label = { Text("Your name") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { submit() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = submit,
-            enabled = code.length == RoomCode.LENGTH,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("Join") }
-        Text(
-            "You'll need the same game (same region and version) as the host in your library.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(
+            Modifier.widthIn(max = 520.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                "Type the room code your friend shared.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // The tiles are the text field: typing fills them in, the next empty one is ringed.
+            BasicTextField(
+                value = code,
+                onValueChange = { code = RoomCode.sanitizePartial(it); error = null },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                modifier = Modifier.focusRequester(codeFocus).onFocusChanged { codeFocused = it.isFocused }
+                    .semantics { contentDescription = "Room code" },
+                decorationBox = { inner ->
+                    Box {
+                        CodeTiles(code.padEnd(RoomCode.LENGTH), activeIndex = if (codeFocused) code.length else -1)
+                        Box(Modifier.matchParentSize().alpha(0f)) { inner() }
+                    }
+                },
+            )
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(16) },
+                label = { Text("Your name") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { submit() }),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = submit,
+                enabled = code.length == RoomCode.LENGTH,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) { Text("Join room", style = MaterialTheme.typography.titleMedium) }
+            Text(
+                "You need the same game (same region and version) as the host in your library.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
 // ---------------------------------------------------------------------------------- room view
 
 @Composable
-private fun RoomView(state: LobbyState.InRoom, viewModel: LobbyViewModel) {
+private fun RoomView(state: LobbyState.InRoom, actions: RoomActions) {
     val isHost = state.role == Role.HOST
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        RoomCodeCard(state.roomCode, state.game.title)
-
-        Section("Players ${state.players.size}/$MAX_PLAYERS") {
-            (1..MAX_PLAYERS).forEach { slot ->
-                PlayerSlotRow(slot, state.players.firstOrNull { it.slot == slot })
-            }
-        }
-
-        Section("Netcode") {
-            NetcodeControls(
-                settings = state.settings,
-                editable = isHost,
-                rollbackAllowed = state.rollbackAllowed,
-                viewModel = viewModel,
-            )
-        }
-
-        if (isHost) {
-            Button(
-                onClick = viewModel::startGame,
-                enabled = state.canStart,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Handhelds are landscape: code and start on the left, players and netcode on the right.
+        val wide = maxWidth >= 720.dp
+        if (wide) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Text(
-                    when {
-                        state.players.size < 2 -> "Waiting for players…"
-                        !state.canStart -> "Connecting players…"
-                        else -> "Start game"
-                    },
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = 20.dp)) {
+                    RoomCodeCard(state.roomCode, state.game.title)
+                    Spacer(Modifier.weight(1f).height(16.dp))
+                    StartArea(state, isHost, actions)
+                }
+                Column(
+                    Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    PlayersSection(state)
+                    NetcodeSection(state, isHost, actions)
+                }
             }
         } else {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                RoomCodeCard(state.roomCode, state.game.title)
+                PlayersSection(state)
+                NetcodeSection(state, isHost, actions)
+                StartArea(state, isHost, actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayersSection(state: LobbyState.InRoom) {
+    Section("Players", trailing = "${state.players.size} of $MAX_PLAYERS") {
+        (1..MAX_PLAYERS).forEach { slot ->
+            PlayerSlotRow(slot, state.players.firstOrNull { it.slot == slot })
+        }
+    }
+}
+
+@Composable
+private fun NetcodeSection(state: LobbyState.InRoom, isHost: Boolean, actions: RoomActions) {
+    Section("Netcode", trailing = if (isHost) null else "Set by the host") {
+        NetcodeControls(
+            settings = state.settings,
+            editable = isHost,
+            rollbackAllowed = state.rollbackAllowed,
+            actions = actions,
+        )
+    }
+}
+
+@Composable
+private fun StartArea(state: LobbyState.InRoom, isHost: Boolean, actions: RoomActions) {
+    if (isHost) {
+        Button(
+            onClick = actions.onStart,
+            enabled = state.canStart,
+            modifier = Modifier.fillMaxWidth().height(60.dp),
+        ) {
             Text(
-                "Waiting for the host to start…",
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                when {
+                    state.players.size < 2 -> "Waiting for players…"
+                    !state.canStart -> "Connecting players…"
+                    else -> "Start game"
+                },
+                style = MaterialTheme.typography.titleMedium,
             )
         }
+    } else {
+        Text(
+            "Waiting for the host to start…",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -244,18 +356,58 @@ private fun RoomView(state: LobbyState.InRoom, viewModel: LobbyViewModel) {
 private fun RoomCodeCard(code: String, gameTitle: String) {
     val context = LocalContext.current
     val pretty = RoomCode.format(code)
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("ROOM CODE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(pretty, style = MaterialTheme.typography.displaySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
-            Text(gameTitle, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { copyToClipboard(context, code) }) { Text("Copy") }
-                Button(onClick = { shareCode(context, pretty, gameTitle) }) {
-                    Icon(Icons.Default.Share, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Invite")
+    Column(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Room code", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        CodeTiles(code)
+        Spacer(Modifier.height(14.dp))
+        Text(gameTitle, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(onClick = { copyToClipboard(context, code) }) { Text("Copy code") }
+            Button(onClick = { shareCode(context, pretty, gameTitle) }) {
+                Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Invite")
+            }
+        }
+    }
+}
+
+/**
+ * A room code as game-board tiles, one player colour per tile, split 3 + 3 like the written
+ * "ABC-DEF" form. Blank characters (while typing a code) show as empty tiles.
+ */
+@Composable
+fun CodeTiles(code: String, modifier: Modifier = Modifier, tileWidth: Dp = 56.dp, activeIndex: Int = -1) {
+    val palette = PartyTheme.colors
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        code.forEachIndexed { i, ch ->
+            if (i == 3) Spacer(Modifier.width(14.dp)) else if (i > 0) Spacer(Modifier.width(6.dp))
+            val slot = i % 4 + 1
+            val filled = ch != ' '
+            Box(
+                Modifier.size(width = tileWidth, height = tileWidth * 1.2f).clip(RoundedCornerShape(14.dp))
+                    .background(if (filled) palette.player(slot) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .then(
+                        when {
+                            i == activeIndex -> Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
+                            filled -> Modifier
+                            else -> Modifier.border(2.dp, palette.player(slot).copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (filled) {
+                    Text(
+                        ch.toString(),
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = (tileWidth.value * 0.62f).sp),
+                        color = palette.onPlayer(slot),
+                    )
                 }
             }
         }
@@ -264,24 +416,34 @@ private fun RoomCodeCard(code: String, gameTitle: String) {
 
 @Composable
 private fun PlayerSlotRow(slot: Int, player: LobbyPlayer?) {
-    val color = PartyColors.player(slot)
+    val palette = PartyTheme.colors
+    val color = palette.player(slot)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Seat token: the player's colour when taken, an outlined empty seat otherwise.
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(if (player != null) color else color.copy(alpha = 0.18f)),
+            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (player != null) color else Color.Transparent)
+                .then(if (player == null) Modifier.border(2.dp, color.copy(alpha = 0.5f), RoundedCornerShape(12.dp)) else Modifier),
             contentAlignment = Alignment.Center,
-        ) { Text("P$slot", fontWeight = FontWeight.Black, color = if (player != null) Color.White else color) }
+        ) {
+            Text(
+                "P$slot",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                color = if (player != null) palette.onPlayer(slot) else palette.playerText(slot).copy(alpha = 0.8f),
+            )
+        }
 
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             if (player == null) {
-                Text("Open slot", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Open seat", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Text(
                     player.name + if (player.isLocal) " (you)" else "",
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
                     when {
@@ -291,7 +453,7 @@ private fun PlayerSlotRow(slot: Int, player: LobbyPlayer?) {
                         player.status == PeerStatus.DISCONNECTED -> "Reconnecting…"
                         else -> "Connected"
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (player.status == PeerStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 player.detail?.let {
@@ -310,30 +472,30 @@ private fun PlayerSlotRow(slot: Int, player: LobbyPlayer?) {
 /** "Direct" when the phones talk straight to each other, "Relayed" when traffic goes via the relay server. */
 @Composable
 fun RouteBadge(route: ConnectionRoute) {
+    val palette = PartyTheme.colors
     val (label, color) = when (route) {
-        ConnectionRoute.DIRECT -> "Direct" to PartyColors.PingGood
-        ConnectionRoute.RELAYED -> "Relayed" to PartyColors.PingOk
+        ConnectionRoute.DIRECT -> "Direct" to palette.good
+        ConnectionRoute.RELAYED -> "Relayed" to palette.ok
     }
     Text(
         label,
         color = color,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
 
-/** Colored latency pill: green < 60 ms, amber < 120 ms, red above. */
+/** Coloured latency pill: green under 60 ms, amber under 120 ms, red above. */
 @Composable
 fun PingBadge(pingMs: Int?) {
-    val color = PartyColors.ping(pingMs)
+    val color = PartyTheme.colors.ping(pingMs)
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
-        Text(pingMs?.let { "$it ms" } ?: "— ms", color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        Text(pingMs?.let { "$it ms" } ?: "– ms", color = color, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -343,7 +505,7 @@ private fun NetcodeControls(
     settings: NetcodeSettings,
     editable: Boolean,
     rollbackAllowed: Boolean,
-    viewModel: LobbyViewModel,
+    actions: RoomActions,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -351,15 +513,20 @@ private fun NetcodeControls(
             modes.forEachIndexed { index, (mode, label) ->
                 SegmentedButton(
                     selected = settings.mode == mode,
-                    onClick = { viewModel.setMode(mode) },
+                    onClick = { actions.onMode(mode) },
                     enabled = editable && (mode == NetcodeMode.DELAY || rollbackAllowed),
                     shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                ) { Text(label) }
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        inactiveContainerColor = Color.Transparent,
+                    ),
+                ) { Text(label, style = MaterialTheme.typography.labelLarge) }
             }
         }
         if (!rollbackAllowed) {
             Text(
-                "Rollback is coming in a later update; input delay keeps everyone perfectly in sync.",
+                "Rollback isn't available for this game yet. Input delay keeps everyone in sync.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -367,42 +534,42 @@ private fun NetcodeControls(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Input delay: ${settings.inputDelayFrames} frames (~${settings.inputDelayFrames * 17} ms)", fontWeight = FontWeight.Bold)
                 Text(
-                    if (settings.mode == NetcodeMode.ROLLBACK) "Lower delay = more rollbacks (visual corrections)."
-                    else "Higher delay = smoother sync on laggy connections.",
+                    "Input delay: ${settings.inputDelayFrames} frames (about ${settings.inputDelayFrames * 17} ms)",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    if (settings.mode == NetcodeMode.ROLLBACK) "Lower delay means more rollbacks (visual corrections)."
+                    else "More delay keeps play smooth on laggy connections.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text("Auto", style = MaterialTheme.typography.labelMedium)
+            Text("Auto", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
-            Switch(checked = settings.autoDelay, onCheckedChange = viewModel::setAutoDelay, enabled = editable)
+            Switch(checked = settings.autoDelay, onCheckedChange = actions.onAutoDelay, enabled = editable)
         }
         val manual = editable && !settings.autoDelay
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
-                onClick = { viewModel.setDelayFrames(settings.inputDelayFrames - 1) },
+            FilledTonalIconButton(
+                onClick = { actions.onDelayFrames(settings.inputDelayFrames - 1) },
                 enabled = manual && settings.inputDelayFrames > NetcodeSettings.MIN_DELAY,
-            ) { Text("−", fontWeight = FontWeight.Black) }
-            // Frame "pips" give a quick visual of how much delay is in play.
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ) { Text("−", style = MaterialTheme.typography.titleLarge) }
+            // Frame pips: a quick picture of how much delay is in play.
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 (1..NetcodeSettings.MAX_DELAY).forEach { i ->
                     Box(
-                        Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(
+                        Modifier.weight(1f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(
                             if (i <= settings.inputDelayFrames) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant,
+                            else MaterialTheme.colorScheme.surfaceContainerHighest,
                         ),
                     )
                 }
             }
-            OutlinedButton(
-                onClick = { viewModel.setDelayFrames(settings.inputDelayFrames + 1) },
+            FilledTonalIconButton(
+                onClick = { actions.onDelayFrames(settings.inputDelayFrames + 1) },
                 enabled = manual && settings.inputDelayFrames < NetcodeSettings.MAX_DELAY,
-            ) { Text("+", fontWeight = FontWeight.Black) }
-        }
-        if (!editable) {
-            Text("Only the host can change netcode settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ) { Text("+", style = MaterialTheme.typography.titleLarge) }
         }
     }
 }
@@ -410,13 +577,17 @@ private fun NetcodeControls(
 // ---------------------------------------------------------------------------------- utilities
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            content()
+private fun Section(title: String, trailing: String? = null, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            trailing?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        Spacer(Modifier.height(10.dp))
+        content()
     }
 }
 

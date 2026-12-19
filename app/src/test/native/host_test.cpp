@@ -122,6 +122,9 @@ static void testFullSession(const std::string& corePath, const std::string& dir)
             // Determinism: save, play 90 scripted frames, rewind, replay them -> identical output.
             std::vector<uint8_t> state;
             CHECK(host.serialize(state));
+            // The unused zero tail is trimmed (the core asked for 64 KB of headroom)...
+            CHECK(state.size() < host.serializeSize());
+            CHECK(state.size() % 4096 == 0 || state.size() == host.serializeSize());
             auto script = [&](int i) { host.setPad(0, pad(i % 7 == 0 ? (1 << BTN_B) : 0, int8_t(i * 3), int8_t(-i))); };
             std::vector<uint64_t> first, second;
             for (int i = 0; i < 90; ++i) { script(i); host.runFrame(); first.push_back(video.lastHash); }
