@@ -63,7 +63,7 @@ class EmulatorViewModel(
     /** The room's chat (online games only). */
     val chat: StateFlow<List<ChatLine>>? = null,
     private val onSendChat: ((String) -> Unit)? = null,
-    /** Library ⋮ → Emulator settings, read when the game starts. */
+    /** Settings → Emulator, read when the game starts. */
     private val emulatorSettings: Flow<EmulatorSettings> = flowOf(EmulatorSettings()),
 ) : ViewModel() {
 

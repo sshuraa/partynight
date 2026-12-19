@@ -20,7 +20,7 @@ enum class ShaderCompilation(val optionValue: String, val label: String, val des
 }
 
 /**
- * The player's emulator settings (Library ⋮ → Emulator settings). They only change how games look
+ * The player's emulator settings (Settings → Emulator). They only change how games look
  * and how fast they run; the options online play depends on (CoreId.netplayOptions) always win.
  */
 data class EmulatorSettings(

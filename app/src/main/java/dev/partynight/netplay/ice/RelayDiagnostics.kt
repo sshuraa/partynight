@@ -26,12 +26,12 @@ object RelayDiagnostics {
      */
     fun explain(relayConfigured: Boolean, relayAddressSeen: Boolean, errors: Collection<IceServerError>): String? {
         if (relayAddressSeen) return null
-        if (!relayConfigured) return "No relay is set up (Library ⋮ → Lobby server → Relay)."
+        if (!relayConfigured) return "No relay is set up (Settings → Online play → Relay)."
         val turn = turnErrors(errors)
         return when {
             turn.any { it.code == LOGIN_REJECTED } ->
                 "The relay rejected the login. Check the relay username and credential in " +
-                    "Library ⋮ → Lobby server."
+                    "Settings → Online play."
             turn.isNotEmpty() && turn.all { it.code == UNREACHABLE } ->
                 "Couldn't reach the relay server. This network may block it, or there's no internet."
             turn.isNotEmpty() ->

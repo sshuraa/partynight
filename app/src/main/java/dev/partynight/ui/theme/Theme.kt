@@ -35,7 +35,7 @@ import dev.partynight.protocol.Platform
 // chat name and room code tile); app actions use a grape violet, the one hue no player has, so
 // "people" and "buttons" never get mixed up. Dark mode is a deep grape night, light mode lavender paper.
 
-/** Light, dark, or follow the phone (Library ⋮ → Appearance). */
+/** Light, dark, or follow the phone (Settings → Appearance). */
 enum class ThemeMode(val label: String) {
     SYSTEM("Match the system"),
     LIGHT("Light"),

@@ -2,25 +2,21 @@ package dev.partynight.library.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.SubcomposeAsyncImage
 import dev.partynight.library.cover.CoverArt
 import dev.partynight.library.model.Region
 import dev.partynight.ui.theme.PartyStripe
-import dev.partynight.ui.theme.ThemeMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,50 +36,34 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import dev.partynight.settings.RelayMode
-import dev.partynight.settings.RelaySettings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.partynight.library.data.ScanState
 import dev.partynight.library.model.RomEntry
 import dev.partynight.protocol.Platform
-import dev.partynight.settings.LobbyMode
 
 @Composable
 fun LibraryScreen(
@@ -91,12 +71,9 @@ fun LibraryScreen(
     onPlaySolo: (RomEntry) -> Unit,
     onHost: (RomEntry) -> Unit,
     onJoin: () -> Unit,
-    onBridgeTest: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var serverDialogOpen by remember { mutableStateOf(false) }
-    var emulatorDialogOpen by remember { mutableStateOf(false) }
-    var appearanceDialogOpen by remember { mutableStateOf(false) }
 
     // System folder picker (Storage Access Framework). No broad storage permission needed.
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -111,50 +88,8 @@ fun LibraryScreen(
         onJoin = onJoin,
         onPlaySolo = onPlaySolo,
         onHost = onHost,
-        menu = listOf(
-            "Appearance…" to { appearanceDialogOpen = true },
-            "Emulator settings…" to { emulatorDialogOpen = true },
-            "Lobby server…" to { serverDialogOpen = true },
-            "Change ROM folder" to { pickFolder.launch(null) },
-            "Run emulator self-test" to onBridgeTest,
-        ),
+        onOpenSettings = onOpenSettings,
     )
-
-    if (appearanceDialogOpen) {
-        val mode by viewModel.themeMode.collectAsStateWithLifecycle()
-        AppearanceDialog(
-            current = mode,
-            onSelect = viewModel::setThemeMode,
-            onDismiss = { appearanceDialogOpen = false },
-        )
-    }
-
-    if (serverDialogOpen) {
-        val currentUrl by viewModel.serverUrl.collectAsStateWithLifecycle()
-        val currentMode by viewModel.lobbyMode.collectAsStateWithLifecycle()
-        val currentForceRelay by viewModel.forceRelay.collectAsStateWithLifecycle()
-        val currentRelay by viewModel.relay.collectAsStateWithLifecycle()
-        val relayTest by viewModel.relayTest.collectAsStateWithLifecycle()
-        LobbySettingsDialog(
-            currentMode = currentMode,
-            currentUrl = currentUrl,
-            currentForceRelay = currentForceRelay,
-            currentRelay = currentRelay,
-            relayTest = relayTest,
-            onTestRelay = viewModel::testRelay,
-            onSave = viewModel::saveLobbySettings,
-            onDismiss = { serverDialogOpen = false; viewModel.relayTest.value = null },
-        )
-    }
-
-    if (emulatorDialogOpen) {
-        val current by viewModel.emulatorSettings.collectAsStateWithLifecycle()
-        EmulatorSettingsDialog(
-            current = current,
-            onSave = { viewModel.saveEmulatorSettings(it); emulatorDialogOpen = false },
-            onDismiss = { emulatorDialogOpen = false },
-        )
-    }
 }
 
 /** The library without its view model (also what the screenshot tests render). */
@@ -168,13 +103,13 @@ fun LibraryLayout(
     onJoin: () -> Unit,
     onPlaySolo: (RomEntry) -> Unit,
     onHost: (RomEntry) -> Unit,
-    menu: List<Pair<String, () -> Unit>>,
+    onOpenSettings: () -> Unit,
     initiallySelected: RomEntry? = null,
 ) {
     var selected by remember { mutableStateOf(initiallySelected) }
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
     Column(Modifier.fillMaxSize()) {
-        LibraryHeader(hasFolder = state.hasFolder, onJoin = onJoin, onRescan = onRescan, menu = menu)
+        LibraryHeader(hasFolder = state.hasFolder, onJoin = onJoin, onRescan = onRescan, onOpenSettings = onOpenSettings)
         PartyStripe(Modifier.fillMaxWidth())
 
         val scan = state.scan
@@ -254,9 +189,8 @@ private fun LibraryHeader(
     hasFolder: Boolean,
     onJoin: () -> Unit,
     onRescan: () -> Unit,
-    menu: List<Pair<String, () -> Unit>>,
+    onOpenSettings: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,18 +207,7 @@ private fun LibraryHeader(
         Button(onClick = onJoin, contentPadding = PaddingValues(horizontal = 20.dp)) {
             Text("Join game")
         }
-        Box {
-            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More options") }
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                menu.forEach { (label, action) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; action() })
-                }
-            }
-        }
+        IconButton(onClick = onOpenSettings, modifier = Modifier.padding(start = 4.dp)) { Icon(Icons.Default.Settings, "Settings") }
     }
 }
 
@@ -404,228 +327,5 @@ private fun EmptyState(title: String, body: String, action: String, onAction: ()
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline,
         )
-    }
-}
-
-/** Library ⋮ → Appearance. Applies immediately. */
-@Composable
-internal fun AppearanceDialog(current: ThemeMode, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Appearance") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ThemeMode.entries.forEach { mode ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelect(mode) }
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = mode == current, onClick = { onSelect(mode) })
-                        ThemeSwatch(mode)
-                        Spacer(Modifier.width(12.dp))
-                        Text(mode.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
-
-/** Tiny preview of a theme: its background with a violet button dot (half-and-half for "system"). */
-@Composable
-private fun ThemeSwatch(mode: ThemeMode) {
-    val light = Color(0xFFF6F2FD)
-    val dark = Color(0xFF170F26)
-    Row(
-        Modifier.size(width = 40.dp, height = 28.dp).clip(RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
-    ) {
-        when (mode) {
-            ThemeMode.LIGHT -> Box(Modifier.fillMaxSize().background(light), Alignment.Center) { Dot(Color(0xFF6A3BD6)) }
-            ThemeMode.DARK -> Box(Modifier.fillMaxSize().background(dark), Alignment.Center) { Dot(Color(0xFFB79CFF)) }
-            ThemeMode.SYSTEM -> {
-                Box(Modifier.weight(1f).fillMaxHeight().background(light))
-                Box(Modifier.weight(1f).fillMaxHeight().background(dark))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Dot(color: Color) {
-    Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
-}
-
-@Composable
-private fun LobbySettingsDialog(
-    currentMode: LobbyMode,
-    currentUrl: String,
-    currentForceRelay: Boolean,
-    currentRelay: RelaySettings,
-    relayTest: String?,
-    onTestRelay: (RelaySettings) -> Unit,
-    onSave: (LobbyMode, String, Boolean, RelaySettings) -> Boolean,
-    onDismiss: () -> Unit,
-) {
-    var mode by remember(currentMode) { mutableStateOf(currentMode) }
-    var forceRelay by remember(currentForceRelay) { mutableStateOf(currentForceRelay) }
-    var text by remember(currentUrl) { mutableStateOf(currentUrl) }
-    var error by remember { mutableStateOf(false) }
-    var relay by remember(currentRelay) { mutableStateOf(currentRelay) }
-    var showSecret by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Lobby server") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ModeOption(
-                    selected = mode == LobbyMode.ONLINE,
-                    title = "Built-in online lobby (recommended)",
-                    body = "Works over the internet with no server: the host's phone runs the room.",
-                    onClick = { mode = LobbyMode.ONLINE },
-                )
-                ModeOption(
-                    selected = mode == LobbyMode.SERVER,
-                    title = "My own server",
-                    body = "A Party Night signaling server you run (PC on your Wi-Fi or a cloud server).",
-                    onClick = { mode = LobbyMode.SERVER },
-                )
-                if (mode == LobbyMode.SERVER) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it; error = false },
-                        singleLine = true,
-                        isError = error,
-                        label = { Text("Server address") },
-                        supportingText = { Text(if (error) "That doesn't look like an address" else "e.g. 192.168.0.10") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Relay", fontWeight = FontWeight.Bold)
-                Text(
-                    "For players who can't connect directly (often on mobile data). Free Metered Open Relay " +
-                        "login from dashboard.metered.ca. Only the host needs one: joiners use the host's relay.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                RelayModeOption(relay.mode == RelayMode.OFF, "Off") { relay = relay.copy(mode = RelayMode.OFF) }
-                RelayModeOption(relay.mode == RelayMode.LOGIN, "Username and credential") { relay = relay.copy(mode = RelayMode.LOGIN) }
-                RelayModeOption(relay.mode == RelayMode.API_KEY, "Metered API key") { relay = relay.copy(mode = RelayMode.API_KEY) }
-                val secretVisual = if (showSecret) VisualTransformation.None else PasswordVisualTransformation()
-                val showToggle: @Composable () -> Unit = {
-                    TextButton(onClick = { showSecret = !showSecret }) { Text(if (showSecret) "Hide" else "Show") }
-                }
-                when (relay.mode) {
-                    RelayMode.OFF -> Unit
-                    RelayMode.LOGIN -> {
-                        OutlinedTextField(
-                            value = relay.server,
-                            onValueChange = { relay = relay.copy(server = it) },
-                            singleLine = true,
-                            label = { Text("Server") },
-                            supportingText = {
-                                Text("As in your dashboard snippet. Free 20 GB plan: ${RelaySettings.FREE_PLAN_SERVER}")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = relay.username,
-                            onValueChange = { relay = relay.copy(username = it) },
-                            singleLine = true,
-                            label = { Text("Username") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = relay.credential,
-                            onValueChange = { relay = relay.copy(credential = it) },
-                            singleLine = true,
-                            label = { Text("Credential") },
-                            visualTransformation = secretVisual,
-                            trailingIcon = showToggle,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    RelayMode.API_KEY -> {
-                        OutlinedTextField(
-                            value = relay.meteredApp,
-                            onValueChange = { relay = relay.copy(meteredApp = it) },
-                            singleLine = true,
-                            label = { Text("App name") },
-                            supportingText = { Text("The part before .metered.live") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = relay.meteredApiKey,
-                            onValueChange = { relay = relay.copy(meteredApiKey = it) },
-                            singleLine = true,
-                            label = { Text("API key") },
-                            visualTransformation = secretVisual,
-                            trailingIcon = showToggle,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-                if (relay.mode != RelayMode.OFF) {
-                    OutlinedButton(
-                        onClick = { onTestRelay(relay) },
-                        enabled = relay.cleaned().isComplete && relayTest != LibraryViewModel.TESTING,
-                    ) { Text("Test relay") }
-                    relayTest?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (it.startsWith("✗")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().clickable { forceRelay = !forceRelay }.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Always use relay (testing)", fontWeight = FontWeight.Bold)
-                        Text(
-                            "Forces the connection through the relay, so you can test it with two devices on the same Wi-Fi. Turn off for normal play.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = forceRelay, onCheckedChange = { forceRelay = it })
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { if (onSave(mode, text, forceRelay, relay)) onDismiss() else error = true }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun RelayModeOption(selected: Boolean, label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = onClick)
-        Text(label)
-    }
-}
-
-@Composable
-private fun ModeOption(selected: Boolean, title: String, body: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Column(Modifier.padding(top = 12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }

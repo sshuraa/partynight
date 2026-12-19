@@ -292,7 +292,7 @@ class LobbyManager(
                             "Can't reach the online lobby. Check your internet connection and try again. ($detail)"
                         } else {
                             "Can't reach the lobby server at ${client.description}. Make sure it's running and that " +
-                                "the address in Library ⋮ → Lobby server is right. ($detail)"
+                                "the address in Settings → Online play is right. ($detail)"
                         },
                     )
                 }
@@ -301,7 +301,7 @@ class LobbyManager(
     }
 
     /**
-     * Built-in online lobby by default; your own server if chosen in Library ⋮ → Lobby server.
+     * Built-in online lobby by default; your own server if chosen in Settings → Online play.
      * A hosting phone shares its relay with joiners (encrypted with the room code), so friends
      * don't need relay accounts of their own.
      */
@@ -744,7 +744,7 @@ class LobbyManager(
         const val CHAT_HISTORY = 100
         const val MAX_NAME_IN_CHAT = 24
         const val NO_RELAY_FOR_TEST =
-            "\"Always use relay\" is on, but no relay is set up. Enter a relay login in Library ⋮ → Lobby server, " +
+            "\"Always use relay\" is on, but no relay is set up. Enter a relay login in Settings → Online play, " +
                 "or turn the option off."
 
         /**

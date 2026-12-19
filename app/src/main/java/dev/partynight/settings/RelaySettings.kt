@@ -1,6 +1,6 @@
 package dev.partynight.settings
 
-/** How this device logs in to the Metered TURN relay, set in Library ⋮ → Lobby server. */
+/** How this device logs in to the Metered TURN relay, set in Settings → Online play. */
 enum class RelayMode {
     /** No relay of our own (a host may still share theirs when we join). */
     OFF,

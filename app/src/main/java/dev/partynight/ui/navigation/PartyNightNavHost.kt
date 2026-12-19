@@ -15,10 +15,15 @@ import dev.partynight.library.ui.LibraryScreen
 import dev.partynight.library.ui.LibraryViewModel
 import dev.partynight.netplay.ui.LobbyScreen
 import dev.partynight.netplay.ui.LobbyViewModel
+import dev.partynight.settings.ui.SettingsScreen
+import dev.partynight.settings.ui.SettingsViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
 data object LibraryRoute
+
+@Serializable
+data object SettingsRoute
 
 /** hostRomId != null -> host a room for that ROM; null -> join form. */
 @Serializable
@@ -34,13 +39,22 @@ fun PartyNightNavHost(container: AppContainer) {
 
     NavHost(navController = nav, startDestination = LibraryRoute) {
         composable<LibraryRoute> {
-            val vm = viewModel { LibraryViewModel(container.library, container.settings, container::testRelay) }
+            val vm = viewModel { LibraryViewModel(container.library, container.settings) }
             LibraryScreen(
                 viewModel = vm,
                 onPlaySolo = { rom -> nav.navigate(EmulatorRoute(rom.id)) },
                 onHost = { rom -> nav.navigate(LobbyRoute(hostRomId = rom.id)) },
                 onJoin = { nav.navigate(LobbyRoute()) },
-                onBridgeTest = { nav.navigate(EmulatorRoute(TEST_CORE_ROM_ID)) },
+                onOpenSettings = { nav.navigate(SettingsRoute) },
+            )
+        }
+
+        composable<SettingsRoute> {
+            val vm = viewModel { SettingsViewModel(container.library, container.settings, container::testRelay) }
+            SettingsScreen(
+                viewModel = vm,
+                onBack = { nav.popBackStack() },
+                onSelfTest = { nav.navigate(EmulatorRoute(TEST_CORE_ROM_ID)) },
             )
         }
 

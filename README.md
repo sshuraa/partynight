@@ -43,13 +43,13 @@ Dolphin's data files (per-game fixes, fonts, shaders) are a small GameCube-only 
 `Sys` folder, committed as `app/src/main/assets/dolphin/sys.zip` and unpacked on first launch.
 
 They're arm64-only, so play on a real phone. The Android emulator (x86_64) can still run the UI, lobby and
-the built-in **emulator self-test** (Library ⋮ → *Run emulator self-test*): moving squares per controller,
+the built-in **emulator self-test** (Settings → *About* → *Run self-test*): moving squares per controller,
 a tone on A, and quick save/load from the tap menu.
 
 ## Playing over the internet
 
 Nothing to host: by default the **hosting phone runs the room** and the connection handshake travels
-encrypted through free public MQTT brokers (Library ⋮ → *Lobby server* → *Built-in online lobby*).
+encrypted through free public MQTT brokers (Settings → *Online play* → *Built-in online lobby*).
 Friends install the same APK, add their own copy of the game, and enter your room code.
 
 Each player in the lobby shows **Direct** (phones talk straight to each other) or **Relayed**.
@@ -64,7 +64,7 @@ Only needed for *Lobby server → My own server*.
    ```
    It listens on `:8080`. Health check: `http://localhost:8080/health`.
 
-2. **Point the app at it** in the app: Library ⋮ → *Lobby server…*
+2. **Point the app at it** in the app: Settings → *Online play*
    * Real phones on the same Wi-Fi → your PC's IP from `ipconfig`, e.g. `192.168.0.10`
      (the app fills in `ws://…:8080/ws`). Allow Java through Windows Firewall when asked.
    * Over the internet → deploy the server and enter its domain (`wss://` is assumed)

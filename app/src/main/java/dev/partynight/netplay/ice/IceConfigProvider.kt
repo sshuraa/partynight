@@ -25,7 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
  *    impossible, typically both players on mobile data. The game's traffic is tiny (input packets),
  *    so the free tier covers on the order of a hundred hours of relayed play.
  *
- * The relay login is entered in the app (Library ⋮ → Lobby server), in either of two forms:
+ * The relay login is entered in the app (Settings → Online play), in either of two forms:
  *  - the static username/credential shown in the Metered dashboard (simplest), or
  *  - an app name + API key, used to fetch fresh credentials at session start.
  * Without one, the app still works with STUN only (and a host may share its relay when you join).

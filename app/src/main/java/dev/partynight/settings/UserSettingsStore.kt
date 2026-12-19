@@ -61,7 +61,7 @@ class UserSettingsStore(context: Context) {
     suspend fun currentForceRelay(): Boolean = forceRelay.first()
 
     /**
-     * TURN relay login, entered in the app (Library ⋮ → Lobby server). Stored in app-private
+     * TURN relay login, entered in the app (Settings → Online play). Stored in app-private
      * storage, which other apps can't read; the app opts out of cloud backup (allowBackup=false).
      */
     val relay: Flow<RelaySettings> = store.data.map { prefs ->
@@ -85,13 +85,13 @@ class UserSettingsStore(context: Context) {
     }
     suspend fun currentRelay(): RelaySettings = relay.first()
 
-    /** Library ⋮ → Appearance: light, dark, or follow the phone. */
+    /** Settings → Appearance: light, dark, or follow the phone. */
     val themeMode: Flow<ThemeMode> = store.data.map { prefs ->
         prefs[Keys.themeMode]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
     }
     suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[Keys.themeMode] = mode.name }
 
-    /** Library ⋮ → Emulator settings. Read when a game starts. */
+    /** Settings → Emulator. Read when a game starts. */
     val emulator: Flow<EmulatorSettings> = store.data.map { prefs ->
         val defaults = EmulatorSettings()
         EmulatorSettings(
